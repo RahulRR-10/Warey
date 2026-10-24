@@ -99,6 +99,7 @@ void printUsage(const char* executable) {
     std::printf("  wheel        zoom (overview)\n");
     std::printf("  W A S D Q E  free-fly movement (Shift = fast)\n");
     std::printf("  D            toggle debug grid and world axes\n");
+    std::printf("  T            toggle A* path overlay\n");
     std::printf("  ESC          quit\n");
 }
 

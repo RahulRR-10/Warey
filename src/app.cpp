@@ -6,6 +6,7 @@
 #include <GL/freeglut.h>
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -77,6 +78,10 @@ void App::onInit() {
     const std::size_t loadedTextures = textures_.loadAll(cfg::kTextureDir);
 
     grid_.generate();
+#ifndef NDEBUG
+    runPathfindingSelfTest();
+#endif
+    std::printf("[path] 4-connected A* ready (Manhattan heuristic); T toggles overlay\n");
     environment_.build(grid_, textures_);
     initializeDemoRobot();
 
@@ -96,7 +101,7 @@ void App::onInit() {
                 sampleBuffers, sampleCount);
     std::printf("[init] Fixed timestep : %.4f s (%.0f Hz), frame clamp %.2f s\n",
                 cfg::kSimDt, 1.0 / cfg::kSimDt, cfg::kMaxFrameDelta);
-    std::printf("[init] Camera         : %s (1 = overview, 4 = free-fly, D = debug grid)\n",
+    std::printf("[init] Camera         : %s (1 = overview, 4 = free-fly, D = grid, T = path)\n",
                 camera_.modeName());
     std::printf("[init] Textures       : %zu/%zu loaded (%zu fallback)\n",
                 loadedTextures, textureManifestSize(), textures_.failedCount());
@@ -250,6 +255,145 @@ void App::updateDemoRobot() {
     robot.beaconAngle = std::fmod(time * cfg::kRobotDemoBeaconSpeed, 2.0f * kPi);
 }
 
+void App::runPathfindingSelfTest() const {
+    int failures = 0;
+
+    // Straight horizontal run along the bottom cross-aisle.
+    const PathResult straight = findPath(grid_, Int2{0, 11}, Int2{3, 11});
+    if (!straight.found || straight.cells.size() != 4 || straight.cost != 3 ||
+        !straight.turnPoints.empty()) {
+        ++failures;
+    }
+
+    // L-shaped route: east along the bottom cross-aisle, then north into the
+    // aisle beside the first rack column at x = 3.
+    const PathResult corner = findPath(grid_, Int2{0, 11}, Int2{3, 9});
+    if (!corner.found || corner.cells.size() != 6 || corner.cost != 5 ||
+        corner.turnPoints.size() != 1 || corner.turnPoints[0] != Int2{3, 11}) {
+        ++failures;
+    }
+
+    // Blocking the corner must force a longer detour that avoids the cell.
+    const PathResult blocked =
+        findPath(grid_, Int2{0, 11}, Int2{3, 9}, std::vector<Int2>{{3, 11}});
+    bool avoidsBlockedCell = blocked.found;
+    for (const Int2& cell : blocked.cells) {
+        if (cell == Int2{3, 11}) {
+            avoidsBlockedCell = false;
+            break;
+        }
+    }
+    if (!avoidsBlockedCell || blocked.cost <= corner.cost) {
+        ++failures;
+    }
+
+    // A rack cell is not a legal goal; an empty path is the correct result.
+    const PathResult rackGoal = findPath(grid_, Int2{0, 11}, Int2{1, 2});
+    if (!rackGoal.empty()) {
+        ++failures;
+    }
+
+    // Start == goal is a valid zero-length route with one cell and no turns.
+    const PathResult sameCell = findPath(grid_, Int2{0, 11}, Int2{0, 11});
+    if (!sameCell.found || sameCell.cells.size() != 1 || sameCell.cost != 0 ||
+        !sameCell.turnPoints.empty()) {
+        ++failures;
+    }
+
+    std::printf("[path] startup self-test: %s (5 cases, %d failure(s))\n",
+                failures == 0 ? "PASS" : "FAIL", failures);
+    std::fflush(stdout);
+    assert(failures == 0);
+}
+
+void App::togglePathOverlay() {
+    pathOverlay_ = !pathOverlay_;
+
+    if (pathOverlay_) {
+        demoPath_ = findPath(grid_,
+                             Int2{cfg::kPathDemoStartX, cfg::kPathDemoStartZ},
+                             Int2{cfg::kPathDemoGoalX, cfg::kPathDemoGoalZ});
+        if (demoPath_.empty()) {
+            std::printf("[path] overlay ON: no route from (%d,%d) to (%d,%d)\n",
+                        cfg::kPathDemoStartX, cfg::kPathDemoStartZ,
+                        cfg::kPathDemoGoalX, cfg::kPathDemoGoalZ);
+        } else {
+            std::printf("[path] overlay ON: %zu cells, %d steps, %zu turn(s)\n",
+                        demoPath_.cells.size(), demoPath_.cost,
+                        demoPath_.turnPoints.size());
+        }
+    } else {
+        std::printf("[path] overlay OFF\n");
+    }
+
+    std::fflush(stdout);
+    updateWindowTitle();
+}
+
+void App::renderPathOverlay() const {
+    if (!pathOverlay_ || demoPath_.empty()) {
+        return;
+    }
+
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);  // additive glow on the dark floor
+    glDepthMask(GL_FALSE);
+
+    auto drawStrip = [this]() {
+        glBegin(GL_LINE_STRIP);
+        for (const Int2& cell : demoPath_.cells) {
+            const Vec3 center = grid_.cellCenter(cell.x, cell.z);
+            glVertex3f(center.x, cfg::kPathY, center.z);
+        }
+        glEnd();
+    };
+
+    // Wide translucent halo under a narrow bright core.
+    glLineWidth(cfg::kPathGlowLineWidth);
+    glColor4fv(cfg::kPathGlowColor);
+    drawStrip();
+
+    glLineWidth(cfg::kPathCoreLineWidth);
+    glColor4fv(cfg::kPathCoreColor);
+    drawStrip();
+
+    if (!demoPath_.turnPoints.empty()) {
+        glPointSize(cfg::kPathTurnPointSize);
+        glColor4fv(cfg::kPathTurnColor);
+        glBegin(GL_POINTS);
+        for (const Int2& cell : demoPath_.turnPoints) {
+            const Vec3 center = grid_.cellCenter(cell.x, cell.z);
+            glVertex3f(center.x, cfg::kPathY, center.z);
+        }
+        glEnd();
+    }
+
+    glPointSize(cfg::kPathEndpointSize);
+    const Vec3 startCenter =
+        grid_.cellCenter(demoPath_.cells.front().x, demoPath_.cells.front().z);
+    const Vec3 goalCenter =
+        grid_.cellCenter(demoPath_.cells.back().x, demoPath_.cells.back().z);
+
+    glColor4fv(cfg::kPathStartColor);
+    glBegin(GL_POINTS);
+    glVertex3f(startCenter.x, cfg::kPathY, startCenter.z);
+    glEnd();
+
+    glColor4fv(cfg::kPathGoalColor);
+    glBegin(GL_POINTS);
+    glVertex3f(goalCenter.x, cfg::kPathY, goalCenter.z);
+    glEnd();
+
+    glPointSize(1.0f);
+    glLineWidth(1.0f);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_LIGHTING);
+    glColor3f(1.0f, 1.0f, 1.0f);
+}
+
 void App::onDisplay() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
@@ -263,6 +407,7 @@ void App::onDisplay() {
     environment_.renderInventory(grid_, textures_);
     environment_.renderAnimated(textures_, sim_.timeSeconds);
     environment_.renderDecals(grid_, textures_);
+    renderPathOverlay();
     drawRobot(sim_.demoRobot, textures_);
     renderDebugOverlay();
 
@@ -298,13 +443,15 @@ void App::onDisplay() {
 
 void App::updateWindowTitle() {
     char title[256];
+    const char* pathTag = pathOverlay_ ? " | Path" : "";
     std::snprintf(title, sizeof(title),
-                  "%s | %.0f FPS | sim %.1f s | tick %llu | %s",
+                  "%s | %.0f FPS | sim %.1f s | tick %llu | %s%s",
                   cfg::kWindowTitle,
                   fps_,
                   sim_.timeSeconds,
                   stepClock_.ticks(),
-                  camera_.modeName());
+                  camera_.modeName(),
+                  pathTag);
     glutSetWindowTitle(title);
 }
 
@@ -329,6 +476,10 @@ void App::onKeyboard(unsigned char key) {
             debugOverlay_ = !debugOverlay_;
             std::printf("[app] debug overlay %s\n", debugOverlay_ ? "ON" : "OFF");
             std::fflush(stdout);
+            break;
+        case 't':
+        case 'T':
+            togglePathOverlay();
             break;
         default:
             break;

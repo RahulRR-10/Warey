@@ -6,12 +6,13 @@ dashboard, minimap, cameras, positional audio and failure injection.
 
 The full phased development plan is in [`build-plan.md`](build-plan.md).
 
-**Current status: Phase 4 complete** — project skeleton, fixed-timestep loop,
+**Current status: Phase 5 complete** — project skeleton, fixed-timestep loop,
 overview/free-fly cameras, reusable texture pipeline, the static warehouse
 environment (floor, walls, ceiling, racks, inventory, delivery bay, animated
-conveyors, chargers and decals), and the hierarchical shuttle robot with a
-scissor lift, spinning wheels, forks, rotating beacon and carried carton.
-Pathfinding arrives in Phase 5.
+conveyors, chargers and decals), the hierarchical shuttle robot with a scissor
+lift, spinning wheels, forks, rotating beacon and carried carton, and
+four-connected A* pathfinding with temporary obstacles and a debug overlay.
+Robot motion and the task state machine arrive in Phase 6.
 
 ## Requirements
 
@@ -52,7 +53,7 @@ cmake --build build -j
 ./build/bin/warehouse_twin
 ```
 
-## Controls (Phase 4)
+## Controls (Phase 5)
 
 | Input | Action |
 |---|---|
@@ -64,6 +65,7 @@ cmake --build build -j
 | `Q` / `E` | Free-fly down / up |
 | `Shift` | Free-fly fast movement |
 | `D` | Toggle debug grid and world axes |
+| `T` | Toggle the A* path overlay |
 | `ESC` | Quit cleanly |
 
 The overview camera targets the centre of the 36 x 18 m warehouse. The `D`
@@ -75,7 +77,12 @@ slow circle so the wheels roll in proportion to travel, and its platform cycles
 between the retracted and fully raised positions. No additional controls are
 needed to watch the model.
 
-## Warehouse scene (Phase 4)
+`T` computes a route from a rack-side aisle cell `(3,9)` to the open staging
+cell `(20,6)`. The overlay draws the cell path as an additive cyan polyline with
+a green start marker, a red goal marker and yellow turn points. The route uses
+the bottom cross-aisle and stays clear of every rack cell.
+
+## Warehouse scene (Phase 5)
 
 The current scene is the static warehouse from build-plan section 5:
 
@@ -96,6 +103,9 @@ The current scene is the static warehouse from build-plan section 5:
   side, level platform with rails and forks, rotating amber beacon and a
   carried carton. The platform cycles from 0.80 m to 3.30 m and the wheels spin
   from the circle's travelled distance.
+- Four-connected A* pathfinding over the 24 x 12 grid, with temporary blocked
+  cells and interior turn points. `T` shows a glowing route on the floor from
+  `(3,9)` to `(20,6)`, including start/goal markers and yellow turn markers.
 
 Static geometry is compiled into display lists. Inventory boxes are drawn
 separately because occupancy will change in later phases. All 17 textures load
@@ -127,9 +137,13 @@ ctest --test-dir build -C Release --output-on-failure
 The Phase 0 test checks that the fixed-timestep clock produces the same
 simulation duration at 30, 60 and 144 FPS. The Phase 3 `grid` test checks map
 counts, rack access cells, deterministic inventory bounds, carton variants and
-slot-centre heights. The texture loader and Phase 4 robot model are validated
-by the startup log (`loaded 17/17 textures`) and by the `--frames` smoke test;
-they need a GL context, so they are not part of the headless CTest suite.
+slot-centre heights. The Phase 5 `pathfinding` test compares A* against an
+independent BFS reference, verifies rack avoidance, blocked-cell detours, turn
+points and unreachable goals. Debug builds also run a five-case pathfinding
+self-test at startup and assert on any failure. The texture loader and
+robot/path overlays are validated by the startup log (`loaded 17/17 textures`)
+and by the `--frames` smoke test; they need a GL context, so they are not part
+of the headless CTest suite.
 
 ## Project layout
 
@@ -155,8 +169,10 @@ src/
   render/draw_utils.cpp/h # textured quad/box/cylinder primitives
   sim/fixed_timestep.h # frame-rate-independent simulation clock
   sim/grid.cpp/h       # map parsing, access cells, deterministic inventory
+  sim/pathfinding.cpp/h # 4-connected A*, blocked cells and turn points
   sim/robot.h          # shared robot pose, lift, wheel, beacon and task state
 tests/
   test_fixed_timestep.cpp
   test_grid.cpp
+  test_pathfinding.cpp
 ```

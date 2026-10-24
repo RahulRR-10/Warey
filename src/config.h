@@ -282,6 +282,28 @@ inline constexpr float kDebugAxisYColor[3] = {0.25f, 0.90f, 0.30f};
 inline constexpr float kDebugAxisZColor[3] = {0.30f, 0.45f, 0.95f};
 
 // ---------------------------------------------------------------------------
+// Pathfinding overlay (Phase 5)
+// ---------------------------------------------------------------------------
+// The demo route starts beside a rack and ends in the open staging area. It
+// uses the bottom cross-aisle, has three turn points and stays clear of every
+// rack cell. T toggles the overlay.
+inline constexpr int   kPathDemoStartX = 3;
+inline constexpr int   kPathDemoStartZ = 9;
+inline constexpr int   kPathDemoGoalX = 20;
+inline constexpr int   kPathDemoGoalZ = 6;
+
+inline constexpr float kPathY = 0.045f;  // above the floor decals and debug grid
+inline constexpr float kPathGlowLineWidth = 9.0f;
+inline constexpr float kPathCoreLineWidth = 3.0f;
+inline constexpr float kPathGlowColor[4] = {0.05f, 0.55f, 0.90f, 0.22f};
+inline constexpr float kPathCoreColor[4] = {0.35f, 0.95f, 1.00f, 0.95f};
+inline constexpr float kPathTurnPointSize = 7.0f;
+inline constexpr float kPathTurnColor[4] = {1.00f, 0.80f, 0.18f, 1.00f};
+inline constexpr float kPathEndpointSize = 11.0f;
+inline constexpr float kPathStartColor[4] = {0.25f, 1.00f, 0.45f, 1.00f};
+inline constexpr float kPathGoalColor[4] = {1.00f, 0.35f, 0.22f, 1.00f};
+
+// ---------------------------------------------------------------------------
 // Cameras (Phase 1)
 // ---------------------------------------------------------------------------
 inline constexpr float kCameraFovYDeg = 60.0f;

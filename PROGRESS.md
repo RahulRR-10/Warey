@@ -535,3 +535,114 @@ Observed startup excerpt:
 - Placeholder textures are still used for the chassis, tyres and warning decal.
 - The demo robot is drawn per frame as individual primitives; Phase 15 can move
   repeated robot parts to vertex arrays if the fleet grows.
+
+---
+
+## Phase 5 — Grid map and pathfinding  [MVP]
+
+**Status: complete** (2026-10-24)
+
+### What was built
+
+- `src/sim/pathfinding.cpp/h` with
+  `findPath(const Grid&, Int2 start, Int2 goal, const std::vector<Int2>& blockedCells = {})`.
+- Four-connected A* over drivable cells with a Manhattan heuristic and unit
+  move cost. Rack cells are never expanded.
+- `PathResult` contains:
+  - `cells`: the complete cell list including start and goal;
+  - `turnPoints`: interior cells where the path changes direction;
+  - `cost`: number of cell-to-cell steps;
+  - `found` and `empty()`.
+- Temporary obstacles: `blockedCells` is converted to a per-cell flag array, so
+  other robots or broken robots can be excluded from the search. A blocked
+  start or goal, an out-of-bounds endpoint, a rack endpoint or a disconnected
+  goal returns an empty result.
+- Deterministic tie-breaking on equal `f` scores (lower `g`, then lower cell
+  index), so repeated searches on the same map return the same shortest path.
+- `T` debug overlay:
+  - demo route from `(3,9)` to `(20,6)`, which uses the bottom cross-aisle and
+    three turn points;
+  - additive cyan halo plus bright core line at `y = 0.045 m`;
+  - yellow turn-point markers, green start marker and red goal marker;
+  - window title gains `| Path` while the overlay is visible.
+- Startup debug self-test with five known cases: straight run, L corner,
+  blocked-corner detour, rack goal and start == goal. Failures are logged and
+  asserted in Debug builds.
+- Headless `pathfinding_test` CTest target with an independent BFS reference.
+  It verifies shortest distance, contiguous four-connected steps, rack
+  avoidance, blocked cells, turn points, out-of-bounds endpoints and
+  unreachable goals.
+- `CMakeLists.txt` compiles `pathfinding.cpp` into the app and the new test.
+  `main.cpp` usage text and the startup camera line document `T`.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Paths never cross rack cells and are always shortest | PASS | `Grid::isDrivable()` is checked for every expanded neighbour and endpoint; `pathfinding_test` compares A* cost against an independent BFS for straight, L-shaped, long, right-side, top-aisle and blocked-detour routes. The overlay route visibly stays in the aisles. |
+| Unreachable goals return an empty path without crashing | PASS | Tests cover a rack goal, blocked goal, blocked start and out-of-bounds endpoints; the startup self-test also checks a rack goal. |
+| Unit-style test at startup in debug builds | PASS | Debug `warehouse_twin.exe --frames 5` logs `[path] startup self-test: PASS (5 cases, 0 failure(s))`; the method asserts `failures == 0`. |
+| Debug overlay on key `T` draws a glowing polyline on the floor | PASS | Toggle log and title `| Path`; captured overview shows the cyan route along the bottom cross-aisle with green/red endpoints and yellow turn-point markers. |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --frames 300
+
+# Debug-only startup self-test
+cmake --build build --config Debug --parallel
+.\build\bin\Debug\warehouse_twin.exe --frames 5
+```
+
+Observed logs:
+
+```
+[path] startup self-test: PASS (5 cases, 0 failure(s))
+[path] 4-connected A* ready (Manhattan heuristic); T toggles overlay
+[path] overlay ON: 25 cells, 24 steps, 3 turn(s)
+```
+
+Release CTest result: 3/3 passed (`fixed_timestep`, `grid`, `pathfinding`).
+Release smoke test: 300 frames, exit code 0, 17/17 textures, no fallback.
+
+### Design decisions
+
+- **Grid-owned search API.** Passing the `Grid` explicitly keeps pathfinding
+  free of hidden global state and makes it directly unit-testable without a GL
+  context. Phase 8 can pass a different blocked-cell list on every replan.
+- **Blocked cells are per-search, not permanent.** The map's rack cells are
+  permanently non-drivable; temporary obstacles are layered on top as a flag
+  array. This keeps reservations and broken-robot handling out of `Grid`.
+- **Keep every cell, derive turn points.** The complete cell list is useful for
+  collision/reservation logic and debugging. Turn points are a derived view for
+  Phase 6's deceleration and in-place rotation, not a replacement for the path.
+- **Manhattan A* with deterministic ties.** The grid is four-connected and all
+  moves cost one, so the Manhattan heuristic is consistent. Tie-breaking keeps
+  repeated runs stable for screenshots and future deterministic simulation.
+- **Overlay is a floor effect.** The path is drawn above the alpha decals and
+  debug grid with depth writes disabled and additive blending. This avoids
+  z-fighting and makes the glow visible without changing the warehouse
+  geometry. It is drawn before the robot so the robot correctly occludes it.
+- **Visible demo route.** The route starts at `(3,9)` instead of `(3,2)` so the
+  shortest path uses the near bottom cross-aisle and is visible from the
+  overview camera; the earlier `(3,2)` route used the far top aisle and was
+  mostly hidden behind racks.
+- **Debug test plus headless test.** The startup self-test satisfies the
+  build-plan's debug-build requirement, while the CTest BFS reference catches
+  shortest-path regressions in Release and CI.
+
+### Known issues / deferred
+
+- The overlay is a fixed demo route; Phase 6 will draw the active robot's path
+  and update it as the FSM replans.
+- There is no reservation or traffic layer yet. Phase 8 adds cell locks,
+  waiting and deadlock recovery on top of `blockedCells`.
+- Bays and chargers are drivable in Phase 5. Phase 8 adds the rule that robots
+  may not plan through them unless they are the goal.
+- Paths are not geometrically smoothed; Phase 6 handles acceleration,
+  deceleration and shortest-angle heading interpolation at the turn points.
+- The pathfinding test expectations assume the current 24 x 12 map, just like
+  the Phase 3 grid test. Update both if the map changes.

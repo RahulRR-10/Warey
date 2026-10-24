@@ -13,6 +13,7 @@
 #include "render/textures.h"
 #include "sim/fixed_timestep.h"
 #include "sim/grid.h"
+#include "sim/pathfinding.h"
 #include "sim/robot.h"
 
 struct SimState {
@@ -58,6 +59,9 @@ private:
     void initializeDemoRobot();
     void updateSimulation(double dt);
     void updateDemoRobot();
+    void togglePathOverlay();
+    void renderPathOverlay() const;
+    void runPathfindingSelfTest() const;
     void updateWindowTitle();
     void renderDebugOverlay() const;
     void setCameraMode(CameraMode mode);
@@ -71,7 +75,9 @@ private:
     TextureManager textures_;
     Grid grid_;
     Environment environment_;
+    PathResult demoPath_;
     bool debugOverlay_ = false;
+    bool pathOverlay_ = false;
 
     int viewportWidth_ = cfg::kWindowWidth;
     int viewportHeight_ = cfg::kWindowHeight;
