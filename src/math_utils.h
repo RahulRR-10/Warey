@@ -17,6 +17,13 @@ struct Vec3 {
     float x = 0.0f;
     float y = 0.0f;
     float z = 0.0f;
+
+    Vec3 operator+(const Vec3& other) const { return {x + other.x, y + other.y, z + other.z}; }
+    Vec3 operator-(const Vec3& other) const { return {x - other.x, y - other.y, z - other.z}; }
+    Vec3 operator*(float scalar) const { return {x * scalar, y * scalar, z * scalar}; }
+    Vec3& operator+=(const Vec3& other) { x += other.x; y += other.y; z += other.z; return *this; }
+    Vec3& operator-=(const Vec3& other) { x -= other.x; y -= other.y; z -= other.z; return *this; }
+    Vec3& operator*=(float scalar) { x *= scalar; y *= scalar; z *= scalar; return *this; }
 };
 
 inline float degToRad(float degrees) { return degrees * (kPi / 180.0f); }
@@ -47,4 +54,8 @@ inline Vec3 normalize(const Vec3& v) {
         return Vec3{};
     }
     return Vec3{v.x / len, v.y / len, v.z / len};
+}
+
+inline float lerpf(float a, float b, float t) {
+    return a + (b - a) * t;
 }

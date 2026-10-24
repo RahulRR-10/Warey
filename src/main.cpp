@@ -38,6 +38,51 @@ void onKeyboard(unsigned char key, int /*x*/, int /*y*/) {
     }
 }
 
+void onKeyboardUp(unsigned char key, int /*x*/, int /*y*/) {
+    if (g_app) {
+        g_app->onKeyboardUp(key);
+    }
+}
+
+void onSpecialKeyDown(int key, int /*x*/, int /*y*/) {
+    if (g_app) {
+        g_app->onSpecialKeyDown(key);
+    }
+}
+
+void onSpecialKeyUp(int key, int /*x*/, int /*y*/) {
+    if (g_app) {
+        g_app->onSpecialKeyUp(key);
+    }
+}
+
+void onMouse(int button, int state, int x, int y) {
+    if (g_app) {
+        g_app->onMouse(button, state, x, y);
+    }
+}
+
+void onMouseMotion(int x, int y) {
+    if (g_app) {
+        g_app->onMouseMotion(x, y);
+    }
+}
+
+void onMousePassiveMotion(int x, int y) {
+    if (g_app) {
+        g_app->onMousePassiveMotion(x, y);
+    }
+}
+
+void onMouseWheel(int wheel, int direction, int x, int y) {
+    (void)wheel;
+    (void)x;
+    (void)y;
+    if (g_app) {
+        g_app->onMouseWheel(direction);
+    }
+}
+
 void onClose() {
     if (g_app) {
         g_app->requestExit();
@@ -48,7 +93,13 @@ void printUsage(const char* executable) {
     std::printf("Usage: %s [options]\n", executable);
     std::printf("  --frames N   render N frames then exit (automated smoke test)\n");
     std::printf("  -h, --help   show this help\n");
-    std::printf("\nControls: ESC quits.\n");
+    std::printf("\nControls:\n");
+    std::printf("  1 / 4        overview / free-fly camera\n");
+    std::printf("  left-drag    orbit (overview) or look (free-fly)\n");
+    std::printf("  wheel        zoom (overview)\n");
+    std::printf("  W A S D Q E  free-fly movement (Shift = fast)\n");
+    std::printf("  D            toggle debug grid and world axes\n");
+    std::printf("  ESC          quit\n");
 }
 
 struct Options {
@@ -134,6 +185,14 @@ int main(int argc, char** argv) {
     glutIdleFunc(onIdle);
     glutReshapeFunc(onReshape);
     glutKeyboardFunc(onKeyboard);
+    glutKeyboardUpFunc(onKeyboardUp);
+    glutSpecialFunc(onSpecialKeyDown);
+    glutSpecialUpFunc(onSpecialKeyUp);
+    glutMouseFunc(onMouse);
+    glutMotionFunc(onMouseMotion);
+    glutPassiveMotionFunc(onMousePassiveMotion);
+    glutMouseWheelFunc(onMouseWheel);
+    glutIgnoreKeyRepeat(1);
     glutCloseFunc(onClose);
 
     glutMainLoop();

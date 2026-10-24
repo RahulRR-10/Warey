@@ -103,7 +103,7 @@ void App::onInit() {
 
     setupGL();
     enableVSync();
-    applyProjection();
+    camera_.apply(viewportWidth_, viewportHeight_);
 
     const GLubyte* version = glGetString(GL_VERSION);
     const GLubyte* renderer = glGetString(GL_RENDERER);
@@ -121,6 +121,8 @@ void App::onInit() {
                 sampleBuffers, sampleCount);
     std::printf("[init] Fixed timestep : %.4f s (%.0f Hz), frame clamp %.2f s\n",
                 cfg::kSimDt, 1.0 / cfg::kSimDt, cfg::kMaxFrameDelta);
+    std::printf("[init] Camera         : %s (1 = overview, 4 = free-fly, D = debug grid)\n",
+                camera_.modeName());
     std::fflush(stdout);
 
     if (stencilBits < 1) {
@@ -161,28 +163,11 @@ void App::setupGL() {
     glColorMaterial(GL_FRONT, GL_AMBIENT_AND_DIFFUSE);
 }
 
-void App::applyProjection() {
-    glViewport(0, 0, viewportWidth_, viewportHeight_);
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-
-    // Vertical FOV is fixed; horizontal extent grows with the window aspect
-    // so geometry never stretches when the window is resized.
-    const double aspect = static_cast<double>(viewportWidth_) /
-                          static_cast<double>(viewportHeight_);
-    const double nearZ = static_cast<double>(cfg::kNearPlane);
-    const double top = nearZ * std::tan(static_cast<double>(degToRad(cfg::kFovYDeg)) * 0.5);
-    const double right = top * aspect;
-    glFrustum(-right, right, -top, top, nearZ, static_cast<double>(cfg::kFarPlane));
-
-    glMatrixMode(GL_MODELVIEW);
-}
-
 void App::onReshape(int width, int height) {
     // A minimized window reports 0x0; keep a valid projection.
     viewportWidth_ = std::max(1, width);
     viewportHeight_ = std::max(1, height);
-    applyProjection();
+    camera_.apply(viewportWidth_, viewportHeight_);
 
     std::printf("[app] viewport %dx%d (aspect %.3f)\n",
                 viewportWidth_, viewportHeight_,
@@ -212,6 +197,12 @@ void App::onIdle() {
         updateSimulation(cfg::kSimDt);
     }
 
+    // Camera movement is a view concern, not simulation state. It uses the
+    // same clamped real delta so free-fly speed is frame-rate independent.
+    const double cameraDt = std::max(0.0, std::min(frameDelta, cfg::kMaxFrameDelta));
+    camera_.update(input_, cameraDt);
+    input_.endFrame();
+
     glutPostRedisplay();
 }
 
@@ -226,12 +217,15 @@ void App::updateSimulation(double dt) {
 void App::onDisplay() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
-    glTranslatef(0.0f, 0.0f, -cfg::kCameraDistance);
-    glRotatef(cfg::kCameraPitchDeg, 1.0f, 0.0f, 0.0f);
+    // Camera::apply() sets viewport, projection and view for this frame.
+    camera_.apply(viewportWidth_, viewportHeight_);
+    renderDebugOverlay();
+
+    glPushMatrix();
+    glTranslatef(0.0f, cfg::kCubeSize * 0.5f, 0.0f);
     glRotatef(sim_.cubeAngleDeg, 0.0f, 1.0f, 0.0f);
     drawTestCube(cfg::kCubeSize);
+    glPopMatrix();
 
     glutSwapBuffers();
 
@@ -266,20 +260,124 @@ void App::onDisplay() {
 void App::updateWindowTitle() {
     char title[256];
     std::snprintf(title, sizeof(title),
-                  "%s | %.0f FPS | sim %.1f s | tick %llu",
+                  "%s | %.0f FPS | sim %.1f s | tick %llu | %s",
                   cfg::kWindowTitle,
                   fps_,
                   sim_.timeSeconds,
-                  stepClock_.ticks());
+                  stepClock_.ticks(),
+                  camera_.modeName());
     glutSetWindowTitle(title);
 }
 
 void App::onKeyboard(unsigned char key) {
-    if (key == 27) {  // ESC
-        std::printf("[app] ESC pressed; exiting\n");
-        std::fflush(stdout);
-        requestExit();
+    const bool shift = (glutGetModifiers() & GLUT_ACTIVE_SHIFT) != 0;
+    input_.onKeyDown(key, shift);
+
+    switch (key) {
+        case 27:  // ESC
+            std::printf("[app] ESC pressed; exiting\n");
+            std::fflush(stdout);
+            requestExit();
+            break;
+        case '1':
+            setCameraMode(CameraMode::Overview);
+            break;
+        case '4':
+            setCameraMode(CameraMode::FreeFly);
+            break;
+        case 'd':
+        case 'D':
+            debugOverlay_ = !debugOverlay_;
+            std::printf("[app] debug overlay %s\n", debugOverlay_ ? "ON" : "OFF");
+            std::fflush(stdout);
+            break;
+        default:
+            break;
     }
+}
+
+void App::onKeyboardUp(unsigned char key) {
+    const bool shift = (glutGetModifiers() & GLUT_ACTIVE_SHIFT) != 0;
+    input_.onKeyUp(key, shift);
+}
+
+void App::onSpecialKeyDown(int key) {
+    input_.onSpecialKeyDown(key);
+}
+
+void App::onSpecialKeyUp(int key) {
+    input_.onSpecialKeyUp(key);
+}
+
+void App::onMouse(int button, int state, int x, int y) {
+    input_.onMouse(button, state, x, y);
+}
+
+void App::onMouseMotion(int x, int y) {
+    input_.onMouseMotion(x, y);
+}
+
+void App::onMousePassiveMotion(int x, int y) {
+    input_.onMousePassiveMotion(x, y);
+}
+
+void App::onMouseWheel(int direction) {
+    input_.onMouseWheel(direction);
+}
+
+void App::setCameraMode(CameraMode mode) {
+    if (camera_.mode() == mode) {
+        return;
+    }
+    camera_.setMode(mode);
+    std::printf("[app] camera: %s\n", camera_.modeName());
+    std::fflush(stdout);
+    updateWindowTitle();
+}
+
+void App::renderDebugOverlay() const {
+    if (!debugOverlay_) {
+        return;
+    }
+
+    const float halfWidth = 0.5f * static_cast<float>(cfg::kGridWidth) * cfg::kCellSize;
+    const float halfHeight = 0.5f * static_cast<float>(cfg::kGridHeight) * cfg::kCellSize;
+
+    glDisable(GL_LIGHTING);
+
+    glLineWidth(cfg::kDebugGridLineWidth);
+    glColor3fv(cfg::kDebugGridColor);
+    glBegin(GL_LINES);
+    for (int i = 0; i <= cfg::kGridWidth; ++i) {
+        const float x = -halfWidth + static_cast<float>(i) * cfg::kCellSize;
+        glVertex3f(x, cfg::kDebugGridY, -halfHeight);
+        glVertex3f(x, cfg::kDebugGridY, halfHeight);
+    }
+    for (int j = 0; j <= cfg::kGridHeight; ++j) {
+        const float z = -halfHeight + static_cast<float>(j) * cfg::kCellSize;
+        glVertex3f(-halfWidth, cfg::kDebugGridY, z);
+        glVertex3f(halfWidth, cfg::kDebugGridY, z);
+    }
+    glEnd();
+
+    // World axes: X red, Y green, Z blue.
+    glLineWidth(cfg::kDebugAxisLineWidth);
+    glBegin(GL_LINES);
+    glColor3fv(cfg::kDebugAxisXColor);
+    glVertex3f(0.0f, cfg::kDebugAxisY, 0.0f);
+    glVertex3f(cfg::kDebugAxisLength, cfg::kDebugAxisY, 0.0f);
+
+    glColor3fv(cfg::kDebugAxisYColor);
+    glVertex3f(0.0f, 0.0f, 0.0f);
+    glVertex3f(0.0f, cfg::kDebugAxisLength, 0.0f);
+
+    glColor3fv(cfg::kDebugAxisZColor);
+    glVertex3f(0.0f, cfg::kDebugAxisY, 0.0f);
+    glVertex3f(0.0f, cfg::kDebugAxisY, cfg::kDebugAxisLength);
+    glEnd();
+
+    glLineWidth(1.0f);
+    glEnable(GL_LIGHTING);
 }
 
 void App::requestExit() {

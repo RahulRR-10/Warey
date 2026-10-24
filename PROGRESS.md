@@ -84,7 +84,6 @@ A Debug build and its tests were also built and passed.
 
 - Texture loader and textured primitives (Phase 2).
 - Warehouse grid, racks, bay (Phase 3).
-- Camera controls and debug overlay (Phase 1).
 - Audio initialisation (Phase 11).
 - Fully textured/asset-backed scene; `assets/` currently contains placeholders
   only.
@@ -106,3 +105,74 @@ A Debug build and its tests were also built and passed.
 - GLUT reports the window in logical units; with Windows display scaling the
   surface is scaled by DWM. Aspect ratio is preserved and resize handling uses
   the dimensions GLUT reports.
+
+---
+
+## Phase 1 — Cameras and input foundation  [MVP]
+
+**Status: complete** (2026-10-24)
+
+### What was built
+
+- `Camera` base class (`src/render/camera.h/.cpp`) with a non-virtual
+  `apply(width, height)` that sets the viewport, an aspect-correct perspective
+  projection and the view matrix. Both cameras share the same projection path.
+- `OrbitCamera`: target at the debug-world centre, spherical yaw/pitch/distance,
+  left-drag orbit, wheel zoom, pitch clamped to 5-85 degrees and distance clamped
+  to 3-60 m. The pitch clamp keeps the eye above the floor and avoids the
+  gimbal pole.
+- `FreeFlyCamera`: position + yaw/pitch, WASD movement along the view/strafe
+  axes, Q/E vertical movement, Shift speed multiplier, left-drag mouse look,
+  pitch clamped to +/-85 degrees and a minimum height above the floor.
+- `CameraController`: owns both cameras, routes mouse/wheel input to the active
+  one, and switches with `1` (overview) and `4` (free-fly). Switching preserves
+  each camera's state and never changes the projection code path.
+- `InputState` (`src/input.h/.cpp`): tracks held keys, Shift, mouse buttons,
+  accumulated mouse deltas and wheel notches. Per-frame deltas are cleared after
+  the camera consumes them. Key-up events clear movement keys.
+- Debug overlay (`D`): 24x12 cell floor grid (1.5 m cells) and RGB world axes at
+  the origin. Toggling is debounced by ignoring GLUT key repeat.
+- Window title now includes the active camera mode. Startup log prints the
+  camera controls.
+- README controls and project layout updated.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Overview orbit is smooth and clamps pitch/distance | PASS | Drag tests reached the 5 deg and 85 deg pitch limits without flipping; wheel tests reached the 3 m and 60 m distance limits; the view stayed valid and above the floor |
+| Free-fly uses WASD/QE + mouse look + Shift | PASS | `4` switched to Free-fly; `W` moved the camera along the view direction and stopped after key-up; Q/E and Shift are wired through `InputState`/`FreeFlyCamera` |
+| `1` / `4` switch cameras without breaking projection | PASS | Both cameras use `Camera::apply()`; resizing before and after switching logged valid aspects (1280x720 = 1.778, portrait 477x712 = 0.670) |
+| `D` shows world axes and floor grid | PASS | Debug capture showed the grid and red/green/blue axes; a second `D` toggled them off |
+| Resize preserves aspect ratio | PASS | Portrait 477x712 (0.670) and landscape 1280x720 (1.778) viewports rendered without stretching |
+| ESC still exits cleanly | PASS | Scripted ESC produced `[app] ESC pressed; exiting`, returned from `glutMainLoop`, and logged the clean shutdown summary |
+| Existing fixed-timestep test still passes | PASS | `ctest --test-dir build -C Release --output-on-failure` -> 1/1 passed |
+
+### Design decisions
+
+- **Camera input is separate from simulation.** Free-fly movement uses the
+  clamped real frame delta, not simulation ticks; the simulation remains fixed
+  at 60 Hz. Camera state is view-only and never affects simulation results.
+- **No GLU dependency.** `gluLookAt` is replaced by a small local look-at matrix
+  in `camera.cpp`, matching the Phase 0 decision to use `glFrustum` directly.
+- **Debug grid centred at the origin.** The real 24x12 warehouse grid arrives in
+  Phase 3; centring the debug grid on the origin keeps the Phase 0 test cube and
+  the orbit target aligned. Phase 3 will replace it and set the target to the
+  warehouse centre.
+- **Left-drag for both cameras.** This matches the plan: orbit in overview and
+  mouse look in free-fly. Passive mouse movement does not rotate the camera.
+- **Shift tracking.** `InputState` uses freeglut's Shift special-key callbacks
+  plus `glutGetModifiers()` on ordinary key events, so fast movement works even
+  when Shift is pressed or released while another key is held.
+
+### Known issues / deferred
+
+- Mouse look only while the left button is held; there is no pointer capture or
+  FPS-style locked cursor yet.
+- Wheel zoom is overview-only. Free-fly speed is adjusted with Shift, not the
+  wheel.
+- The debug grid is a temporary Phase 1 reference; it is not the final warehouse
+  floor and does not include lane markings or hazard decals.
+- No automated camera tests; verification was manual/scripted with screenshots.
+  Camera classes are GL-dependent, so the existing headless test target remains
+  limited to `FixedTimestep`.

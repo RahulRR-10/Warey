@@ -7,6 +7,8 @@
 #pragma once
 
 #include "config.h"
+#include "input.h"
+#include "render/camera.h"
 #include "sim/fixed_timestep.h"
 
 struct SimState {
@@ -26,6 +28,13 @@ public:
     void onDisplay();
     void onIdle();
     void onKeyboard(unsigned char key);
+    void onKeyboardUp(unsigned char key);
+    void onSpecialKeyDown(int key);
+    void onSpecialKeyUp(int key);
+    void onMouse(int button, int state, int x, int y);
+    void onMouseMotion(int x, int y);
+    void onMousePassiveMotion(int x, int y);
+    void onMouseWheel(int direction);
 
     // Stops the main loop. Safe to call more than once.
     void requestExit();
@@ -42,14 +51,18 @@ public:
 
 private:
     void setupGL();
-    void applyProjection();
     void updateSimulation(double dt);
     void updateWindowTitle();
+    void renderDebugOverlay() const;
+    void setCameraMode(CameraMode mode);
 
     static double nowSeconds();
 
     FixedTimestep stepClock_;
     SimState sim_;
+    InputState input_;
+    CameraController camera_;
+    bool debugOverlay_ = false;
 
     int viewportWidth_ = cfg::kWindowWidth;
     int viewportHeight_ = cfg::kWindowHeight;

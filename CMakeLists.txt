@@ -40,6 +40,8 @@ add_subdirectory(third_party/freeglut EXCLUDE_FROM_ALL)
 add_executable(warehouse_twin
     src/main.cpp
     src/app.cpp
+    src/input.cpp
+    src/render/camera.cpp
 )
 
 target_include_directories(warehouse_twin PRIVATE

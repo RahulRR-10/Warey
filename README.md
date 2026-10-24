@@ -6,8 +6,9 @@ dashboard, minimap, cameras, positional audio and failure injection.
 
 The full phased development plan is in [`build-plan.md`](build-plan.md).
 
-**Current status: Phase 0 complete** — project skeleton, fixed-timestep loop,
-OpenGL window and rotating test cube. The warehouse itself arrives in Phase 3.
+**Current status: Phase 1 complete** — project skeleton, fixed-timestep loop,
+overview/free-fly cameras, input handling and a toggleable debug grid. The
+warehouse itself arrives in Phase 3.
 
 ## Requirements
 
@@ -20,8 +21,8 @@ All third-party code is vendored in `third_party/`, so no package manager or
 network access is needed at build time:
 
 - freeglut 3.8.0 (static library, built from source)
-- `stb_image.h`
-- `miniaudio.h`
+- `third_party/stb/stb_image.h`
+- `third_party/miniaudio/miniaudio.h`
 
 ## Build (Windows, Visual Studio)
 
@@ -44,13 +45,23 @@ cmake --build build -j
 ./build/bin/warehouse_twin
 ```
 
-## Controls (Phase 0)
+## Controls (Phase 1)
 
 | Input | Action |
 |---|---|
+| `1` | Overview orbit camera |
+| `4` | Free-fly camera |
+| Left-drag | Orbit (overview) / mouse look (free-fly) |
+| Mouse wheel | Zoom in/out (overview) |
+| `W` `A` `S` `D` | Free-fly movement |
+| `Q` / `E` | Free-fly down / up |
+| `Shift` | Free-fly fast movement |
+| `D` | Toggle debug grid and world axes |
 | `ESC` | Quit cleanly |
 
-Camera and interaction controls arrive in Phases 1 and 10-12.
+The overview camera targets the centre of the debug world at the origin. Phase 3
+replaces the debug grid with the real warehouse and keeps the same camera
+interface. More camera modes arrive in Phase 10.
 
 ## Smoke test
 
@@ -81,12 +92,14 @@ PROGRESS.md            # phase status, decisions, known issues
 CREDITS.md             # third-party licences and (later) asset sources
 assets/textures/       # populated in Phase 2
 assets/sounds/         # populated in Phase 11
-third_party/           # freeglut source, stb_image.h, miniaudio.h
+third_party/           # freeglut source, stb/, miniaudio/
 src/
   main.cpp             # GLUT setup and callbacks only
   config.h             # every tunable constant
   math_utils.h
   app.cpp / app.h      # application state, update + render orchestration
+  input.cpp / input.h  # keyboard/mouse state and per-frame deltas
+  render/camera.cpp/h  # camera base, orbit, free-fly, camera selection
   sim/fixed_timestep.h # frame-rate-independent simulation clock
 tests/
   test_fixed_timestep.cpp
