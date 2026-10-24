@@ -49,6 +49,8 @@ add_executable(warehouse_twin
     src/sim/grid.cpp
     src/sim/pathfinding.cpp
     src/sim/robot.cpp
+    src/sim/tasks.cpp
+    src/sim/stats.cpp
 )
 
 target_include_directories(warehouse_twin PRIVATE
@@ -155,4 +157,24 @@ if(WAREHOUSE_BUILD_TESTS)
     endif()
 
     add_test(NAME robot COMMAND robot_test)
+
+    add_executable(tasks_test
+        tests/test_tasks.cpp
+        src/sim/grid.cpp
+        src/sim/pathfinding.cpp
+        src/sim/robot.cpp
+        src/sim/tasks.cpp
+        src/sim/stats.cpp
+    )
+    target_include_directories(tasks_test PRIVATE src)
+    set_target_properties(tasks_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(MSVC)
+        target_compile_options(tasks_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(tasks_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME tasks COMMAND tasks_test)
 endif()

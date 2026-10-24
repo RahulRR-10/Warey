@@ -33,6 +33,7 @@ inline bool operator!=(const Int2& a, const Int2& b) {
 
 struct Slot {
     bool occupied = false;
+    bool reserved = false;     // held by a pending/assigned task
     std::uint8_t variant = 0;  // 0..2 selects box_cardboard_a/b/c
 };
 

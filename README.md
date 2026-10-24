@@ -6,14 +6,14 @@ dashboard, minimap, cameras, positional audio and failure injection.
 
 The full phased development plan is in [`build-plan.md`](build-plan.md).
 
-**Current status: Phase 6 complete** — project skeleton, fixed-timestep loop,
+**Current status: Phase 7 complete** — project skeleton, fixed-timestep loop,
 overview/free-fly cameras, reusable texture pipeline, the static warehouse
 environment (floor, walls, ceiling, racks, inventory, delivery bay, animated
-conveyors, chargers and decals), the hierarchical shuttle robot with a scissor
-lift, spinning wheels, forks, rotating beacon and carried carton, four-connected
-A* pathfinding with temporary obstacles and a debug overlay, and one robot
-executing a complete autonomous pick-and-drop task with acceleration, in-place
-corner turns, lift, battery and bay transfer.
+conveyors, chargers and decals), hierarchical shuttle robots with scissor lifts,
+spinning wheels, forks, rotating beacons and carried cartons, four-connected A*
+pathfinding with temporary obstacles and a debug overlay, and a four-robot fleet
+fed by a reserved-slot task queue, nearest-idle dispatcher, auto-order generator
+and live throughput/utilization statistics.
 
 ## Requirements
 
@@ -54,7 +54,7 @@ cmake --build build -j
 ./build/bin/warehouse_twin
 ```
 
-## Controls (Phase 6)
+## Controls (Phase 7)
 
 | Input | Action |
 |---|---|
@@ -67,28 +67,36 @@ cmake --build build -j
 | `Shift` | Free-fly fast movement |
 | `D` | Toggle debug grid and world axes |
 | `T` | Toggle the A* path overlay |
-| `SPACE` | Dispatch the robot to a random occupied slot |
+| `SPACE` | Queue a manual order for a random occupied slot |
+| `O` | Toggle the automatic order generator |
 | `ESC` | Quit cleanly |
 
 The overview camera targets the centre of the 36 x 18 m warehouse. The `D`
 debug grid is aligned to warehouse cells (24 x 12 cells, 1.5 m each). More
 camera modes arrive in Phase 10.
 
-The robot starts on the bottom cross-aisle at `(20,11)`. Press `SPACE` to
-dispatch it to a random occupied pickable slot. It plans an A* route to the
-rack access cell, drives there with acceleration and braking, rotates in place
-at corners, faces the rack, raises its platform to the shelf height, transfers
-the carton onto its deck, lowers the lift, drives to the bay approach at
-`(20,6)`, faces the conveyor and drops the box at `(21,6)`. The rack slot becomes
-empty and the box remains visible on the conveyor. The robot then returns to
-`IDLE`, ready for another `SPACE` command.
+Four robots start on the bottom cross-aisle at `(20,11)` through `(23,11)`.
+Auto orders are enabled at startup: the queue reserves an occupied pickable
+slot, then the dispatcher assigns the oldest pending order to the nearest idle
+robot by A* path length. Press `SPACE` to add a manual order and `O` to toggle
+automatic generation. A robot plans to the rack access cell, drives with
+acceleration and braking, rotates in place at corners, faces the rack, raises
+its platform to the shelf height, transfers the carton onto its deck, lowers the
+lift, drives to the bay approach at `(20,6)`, faces the conveyor and drops the
+box at `(21,6)`. The rack slot becomes empty, the reservation is released and
+the robot returns to `IDLE` ready for the next dispatch.
 
-`T` shows the active robot path while a task is running, including the cyan
-route, green start, red goal and yellow turn points. When the robot is idle it
-falls back to the Phase 5 demo route from `(3,9)` to `(20,6)`, which uses the
-bottom cross-aisle and stays clear of every rack cell.
+`T` shows every active robot path, including the cyan route, green start, red
+goal and yellow turn points. When the fleet is idle it falls back to the Phase 5
+demo route from `(3,9)` to `(20,6)`, which uses the bottom cross-aisle and stays
+clear of every rack cell.
 
-## Warehouse scene (Phase 6)
+The console prints live `[stats]` lines every five seconds: completed tasks,
+average completion time, rolling orders per minute and fleet utilization. Robot
+collision avoidance and deadlock recovery are the next phase; the current
+dispatcher only coordinates orders and slot reservations.
+
+## Warehouse scene (Phase 7)
 
 The current scene is the static warehouse from build-plan section 5:
 
@@ -104,18 +112,23 @@ The current scene is the static warehouse from build-plan section 5:
 - Three conveyor segments in the delivery bay with an animated belt texture
   (texture-matrix translation), four wooden pallets and five charging pedestals
   with green status panels.
-- One hierarchical shuttle robot at `(20,11)`: painted chassis, four textured
-  wheels with hub caps, telescoping mast, two scissor arms per side, level
-  platform with rails and forks, rotating amber beacon and a carried carton.
-  The platform travels from 0.80 m to 3.30 m, the wheels spin from travelled
-  distance and the beacon rotates every tick.
-- Complete autonomous task flow: `IDLE -> TO_RACK -> ALIGN -> LIFT_UP -> PICK ->
-  LIFT_DOWN -> TO_BAY -> DROP -> IDLE`. Pick tasks use rack levels 1-3 because
-  the retracted platform is above the lowest shelf. The bay drop is rendered as
-  a carton on the conveyor and the picked rack slot disappears immediately.
+- Four hierarchical shuttle robots on the bottom cross-aisle: painted chassis,
+  textured wheels with hub caps, telescoping masts, scissor arms, level
+  platforms with rails and forks, rotating amber beacons and carried cartons.
+  Each platform travels from 0.80 m to 3.30 m, the wheels spin from travelled
+  distance and the beacons rotate every tick.
+- Complete autonomous task flow per robot: `IDLE -> TO_RACK -> ALIGN -> LIFT_UP
+  -> PICK -> LIFT_DOWN -> TO_BAY -> DROP -> IDLE`. Pick tasks use rack levels 1-3
+  because the retracted platform is above the lowest shelf. The bay drop is
+  rendered as a carton on the conveyor and the picked rack slot disappears
+  immediately.
+- Task queue with immediate slot reservations, oldest-first dispatch, A* path
+  length as the nearest-robot metric, a configurable automatic order generator,
+  and a rolling stats module for throughput and utilization.
 - Four-connected A* pathfinding over the 24 x 12 grid, with temporary blocked
-  cells and interior turn points. `T` shows the active route while a task runs
-  and falls back to the demo route from `(3,9)` to `(20,6)` when idle.
+  cells and interior turn points. `T` shows all active routes while tasks run
+  and falls back to the demo route from `(3,9)` to `(20,6)` when the fleet is
+  idle.
 
 Static geometry is compiled into display lists. Inventory boxes are drawn
 separately because occupancy will change in later phases. All 17 textures load
@@ -152,11 +165,13 @@ independent BFS reference, verifies rack avoidance, blocked-cell detours, turn
 points and unreachable goals. The Phase 6 `robot` test runs a complete task
 headlessly and checks the pick/drop inventory transfer, continuous
 heading-aligned motion without sideways sliding, battery/wheel bookkeeping and
-identical completion ticks at 30 and 144 FPS. Debug builds also run a five-case
-pathfinding self-test at startup and assert on any failure. The texture loader
-and robot/path overlays are validated by the startup log (`loaded 17/17
-textures`) and by the `--frames` smoke test; they need a GL context, so they are
-not part of the headless CTest suite.
+identical completion ticks at 30 and 144 FPS. The Phase 7 `tasks` test checks
+slot reservations, one-task-per-robot dispatch, completion of every queued
+order, automatic order generation, released reservations and stats values.
+Debug builds also run a five-case pathfinding self-test at startup and assert on
+any failure. The texture loader and robot/path overlays are validated by the
+startup log (`loaded 17/17 textures`) and by the `--frames` smoke test; they
+need a GL context, so they are not part of the headless CTest suite.
 
 ## Project layout
 
@@ -184,9 +199,12 @@ src/
   sim/grid.cpp/h       # map parsing, access cells, deterministic inventory
   sim/pathfinding.cpp/h # 4-connected A*, blocked cells and turn points
   sim/robot.cpp/h      # motion, in-place turns, lift and pick/drop FSM
+  sim/tasks.cpp/h      # order queue, reservations and nearest-idle dispatcher
+  sim/stats.cpp/h      # completion time, rolling rate and utilization
 tests/
   test_fixed_timestep.cpp
   test_grid.cpp
   test_pathfinding.cpp
   test_robot.cpp
+  test_tasks.cpp
 ```

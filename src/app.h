@@ -2,12 +2,11 @@
 // Top-level application state and orchestration.
 //
 // main.cpp owns the GLUT window and callbacks; this class owns the clock,
-// simulation state and rendering. Later phases add the world simulation and
-// multiple cameras behind this same interface.
+// simulation state and rendering. Phase 7 runs a four-robot fleet fed by the
+// task queue and dispatcher.
 #pragma once
 
 #include <cstdint>
-#include <random>
 #include <vector>
 
 #include "config.h"
@@ -19,6 +18,8 @@
 #include "sim/grid.h"
 #include "sim/pathfinding.h"
 #include "sim/robot.h"
+#include "sim/stats.h"
+#include "sim/tasks.h"
 
 struct BayDrop {
     Int2 cell{};
@@ -27,7 +28,7 @@ struct BayDrop {
 
 struct SimState {
     double timeSeconds = 0.0;
-    Robot robot;  // Phase 6 single-robot scene; Phase 7 replaces this with a fleet.
+    std::vector<Robot> robots;
     std::vector<BayDrop> bayDrops;
 };
 
@@ -66,8 +67,8 @@ public:
 
 private:
     void setupGL();
-    void initializeRobot();
-    void dispatchRandomTask();
+    void initializeRobots();
+    void enqueueManualOrder();
     void handleRobotEvent(const RobotEvent& event);
     void updateSimulation(double dt);
     void togglePathOverlay();
@@ -90,8 +91,8 @@ private:
     Grid grid_;
     Environment environment_;
     PathResult demoPath_;
-    std::mt19937 rng_;
-    int nextTaskId_ = 1;
+    TaskQueue taskQueue_;
+    Stats stats_;
     bool debugOverlay_ = false;
     bool pathOverlay_ = false;
 

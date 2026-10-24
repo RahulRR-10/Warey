@@ -751,3 +751,110 @@ bay; the bay crop shows the dropped carton beside the robot on the conveyor.
   transport or outbound shipping; Phase 7+ can add a bay queue.
 - The robot does not avoid other robots or wait for blocked aisles; Phase 8
   adds cell locks, waiting and deadlock recovery.
+
+---
+
+## Phase 7 — Tasks, inventory, dispatcher  [MVP]
+
+**Status: complete** (2026-10-24)
+
+### What was built
+
+- `src/sim/tasks.cpp/h` with a `TaskQueue` that owns task lifecycle state:
+  `Pending -> Assigned -> Picked -> Done`, plus `Failed`. Every `Task` records
+  its rack cell/level, access cell, bay cells, robot id and timestamps.
+- `Slot::reserved` in the grid inventory. An order reserves its slot at enqueue
+  time, so the same slot cannot be selected twice. The reservation is released
+  when the robot picks the box, or when a task fails.
+- Automatic order generation at `0.10` orders/s (6/min), enabled at startup and
+  toggled with `O`. `SPACE` queues a manual order. Both paths use the same
+  reservation and random occupied-slot selection.
+- Oldest-pending-first dispatcher. For each pending order it runs A* from every
+  idle robot to the rack access cell and assigns the robot with the shortest
+  path length (deterministic robot-id tie-break). A robot can receive only one
+  order at a time.
+- Four robots spawned at `(20,11)` through `(23,11)`, all sharing the Phase 6
+  motion controller and pick/drop FSM. The app routes `Picked`, `Dropped` and
+  `Failed` events through the queue, inventory and bay visuals.
+- `src/sim/stats.cpp/h` with completed tasks, average completion time, a
+  rolling 60-second orders/minute rate and fleet utilization. Live `[stats]`
+  lines print every five seconds; the shutdown summary includes queue counts.
+- `T` now overlays every active robot path; the Phase 5 demo route is still the
+  fallback when the whole fleet is idle.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Four robots complete orders continuously with no manual input | PASS | A 76.3 s live run with auto orders enabled completed 4 tasks, had 4 active and 3 pending at exit, and ended at 4.0 orders/min. No keys were sent during the run. |
+| No slot is double-assigned | PASS | Reservations are set at enqueue. `tasks_test` sorts the initial slot keys, asserts they are distinct, counts exactly four reservations, and repeats the check for auto-generated orders. |
+| No task is ever lost | PASS | `tasks_test` assigns four orders, runs the fleet headlessly, and asserts 4 picks, 4 drops, 0 failures, 0 pending/active tasks and all 4 statuses `Done`. |
+| Nearest idle robot by path length | PASS | Dispatcher computes A* cost per idle robot; live log shows four different robots receiving the initial orders with 15/24/18/27-cell routes. |
+| Stats update live | PASS | Live log at 50.1 s: `done 4 | avg 42.7s | 4.8 orders/min | util 100%`. At exit: `done 4, active 4, pending 3, failed 0`. |
+| Manual and automatic order paths work | PASS | `SPACE` and `O` share the queue API; auto generation was exercised live and manual enqueue is covered by the same `enqueueRandomPick` path. |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --frames 1200
+
+# Live fleet verification: auto orders run at startup; O toggles them.
+.\build\bin\Release\warehouse_twin.exe
+```
+
+Observed test output:
+
+```text
+[dispatch] #1 -> robot #1 (15-cell route)
+[dispatch] #2 -> robot #2 (24-cell route)
+[dispatch] #3 -> robot #3 (18-cell route)
+[dispatch] #4 -> robot #4 (27-cell route)
+tasks tests: PASS (done=4 avg=42.7s rate=5.0/min util=89%)
+```
+
+Release CTest result: 5/5 passed (`fixed_timestep`, `grid`, `pathfinding`,
+`robot`, `tasks`). The Debug build also succeeds. Live evidence was captured at
+11.7 s, 43.9 s and 76.0 s; the fleet is visible at multiple aisles and the bay.
+The run ended cleanly with 4578 ticks and 20293 rendered frames.
+
+### Design decisions
+
+- **Reservation at enqueue, release at pick.** The queue owns the reservation
+  lifecycle rather than the robot or renderer. This guarantees that pending and
+  assigned orders cannot collide even before a robot starts moving. Once the
+  box is picked the slot is empty, so keeping the reservation would only block
+  future inventory unnecessarily.
+- **A* distance, not Euclidean distance.** The dispatcher calls the same
+  pathfinding API used by the robots, so rack walls and the actual aisle layout
+  are included in the cost. Ties use robot id for reproducible screenshots and
+  tests.
+- **Oldest-first, one order per robot.** Iterating the queue in creation order
+  prevents starvation, while the robot FSM's `taskId` guard prevents a second
+  assignment before the first is complete. Newly idle robots are picked up by
+  the next fixed tick.
+- **Auto orders are part of the simulation.** Generation is driven by the
+  fixed 60 Hz step, not the render loop, so throughput is independent of frame
+  rate. `O` only flips a flag in the queue.
+- **Stats use a rolling completion window.** The rate uses completed tasks in
+  the last 60 simulated seconds (or the elapsed time before the first minute),
+  and utilization samples every tick. This gives useful early feedback without
+  waiting a full minute.
+
+### Known issues / deferred
+
+- **No traffic layer yet.** Robots do not reserve cells, wait for each other or
+  recover from deadlock, so they can overlap in aisles. This is the explicit
+  Phase 8 scope (`reservation.cpp/h`, cell locking, waiting, replanning and
+  stress testing).
+- **Bay boxes share one drop cell.** Every robot drops at `(21,6)` and the
+  current visual cap stacks the newest boxes in a small grid over the middle
+  belt. A proper conveyor queue/transport presentation is deferred.
+- Optional put-away tasks were not implemented. The default inventory has 226
+  occupied slots and most levels 1-3 are pickable, which is enough for the
+  Phase 7 demo; put-away can be added when inventory depletion matters.
+- Level 0 remains visible but unpickable with the current lift geometry.
+- Robots have no charging behaviour yet; battery drain is tracked but automatic
+  charging arrives in a later phase.

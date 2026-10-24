@@ -272,9 +272,10 @@ inline constexpr float kRobotBeaconSpeed = 3.2f;       // rad/s
 inline constexpr float kRobotPickSeconds = 0.50f;      // transfer dwell
 inline constexpr float kRobotDropSeconds = 0.50f;      // drop dwell
 
-// The Phase 6 robot starts on the bottom cross-aisle. The conveyor occupies
-// the bay cells, so the robot stops at the adjacent aisle cell (20,6) and
-// extends its forks toward the drop cell (21,6).
+// Phase 6 robot geometry and the shared bay approach. The conveyor occupies
+// the bay cells, so a robot stops at the adjacent aisle cell (20,6) and
+// extends its forks toward the drop cell (21,6). Phase 7 spawns the fleet along
+// the bottom cross-aisle; kRobotSpawnX/Z remain the Phase 6 test position.
 inline constexpr int kRobotSpawnX = 20;
 inline constexpr int kRobotSpawnZ = 11;
 inline constexpr int kRobotBayAccessX = 20;
@@ -289,6 +290,21 @@ inline constexpr int kRobotMinPickLevel = 1;
 
 inline constexpr unsigned int kRobotRandomSeed = 20261024u;
 inline constexpr int kBayDropVisualLimit = 6;
+
+// Phase 7 fleet, order and stats configuration.
+inline constexpr int kRobotCount = 4;
+inline constexpr int kRobotSpawnCells[kRobotCount][2] = {
+    {20, 11},
+    {21, 11},
+    {22, 11},
+    {23, 11},
+};
+inline constexpr unsigned int kTaskRandomSeed = 20261024u;
+inline constexpr float kTaskAutoRatePerSecond = 0.10f;  // 6 orders/min
+inline constexpr bool kTaskAutoStartEnabled = true;
+inline constexpr int kTaskInitialOrders = 4;
+inline constexpr float kStatsPrintIntervalSeconds = 5.0f;
+inline constexpr float kStatsWindowSeconds = 60.0f;
 
 // Phase 4 test scene: one robot patrols a circle in the open staging area so
 // the hierarchy, wheel spin and lift can be inspected without the Phase 6 FSM.

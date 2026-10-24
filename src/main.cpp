@@ -100,7 +100,8 @@ void printUsage(const char* executable) {
     std::printf("  W A S D Q E  free-fly movement (Shift = fast)\n");
     std::printf("  D            toggle debug grid and world axes\n");
     std::printf("  T            toggle A* path overlay\n");
-    std::printf("  SPACE        dispatch the robot to a random occupied slot\n");
+    std::printf("  SPACE        queue a manual order for a random occupied slot\n");
+    std::printf("  O            toggle automatic order generation\n");
     std::printf("  ESC          quit\n");
 }
 

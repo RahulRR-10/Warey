@@ -1,6 +1,6 @@
 ﻿// app.cpp
-// Application loop plus the Phase 3 warehouse, Phase 5 path overlay and Phase 6
-// autonomous shuttle robot task.
+// Application loop plus the Phase 3 warehouse, Phase 5 path overlay, Phase 6
+// robot task and Phase 7 four-robot order queue/dispatcher.
 #include "app.h"
 
 #include <GL/freeglut.h>
@@ -11,8 +11,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include <random>
-#include <utility>
 
 #include "render/draw_utils.h"
 #include "render/robot_model.h"
@@ -63,8 +61,7 @@ void enableVSync() {
 }  // namespace
 
 App::App()
-    : stepClock_(cfg::kSimDt, cfg::kMaxFrameDelta, cfg::kMaxSimStepsPerFrame),
-      rng_(cfg::kRobotRandomSeed) {}
+    : stepClock_(cfg::kSimDt, cfg::kMaxFrameDelta, cfg::kMaxSimStepsPerFrame) {}
 
 double App::nowSeconds() {
     using Clock = std::chrono::steady_clock;
@@ -87,7 +84,15 @@ void App::onInit() {
 #endif
     std::printf("[path] 4-connected A* ready (Manhattan heuristic); T toggles overlay\n");
     environment_.build(grid_, textures_);
-    initializeRobot();
+    initializeRobots();
+
+    taskQueue_.reset(cfg::kTaskRandomSeed, sim_.timeSeconds);
+    taskQueue_.setAutoRate(cfg::kTaskAutoRatePerSecond);
+    taskQueue_.setAutoEnabled(cfg::kTaskAutoStartEnabled);
+    stats_.reset(sim_.timeSeconds);
+    for (int i = 0; i < cfg::kTaskInitialOrders; ++i) {
+        taskQueue_.enqueueRandomPick(grid_, sim_.timeSeconds);
+    }
 
     const GLubyte* version = glGetString(GL_VERSION);
     const GLubyte* renderer = glGetString(GL_RENDERER);
@@ -213,108 +218,106 @@ void App::onIdle() {
 
 void App::updateSimulation(double dt) {
     sim_.timeSeconds += dt;
-    const RobotEvent event =
-        updateRobot(sim_.robot, grid_, static_cast<float>(dt));
-    handleRobotEvent(event);
+
+    for (Robot& robot : sim_.robots) {
+        const RobotEvent event =
+            updateRobot(robot, grid_, static_cast<float>(dt));
+        handleRobotEvent(event);
+    }
+
+    // Generate and dispatch after robot updates so a robot that just returned
+    // to IDLE can receive the next order on the same tick.
+    taskQueue_.update(sim_.timeSeconds, dt, grid_, sim_.robots);
+    stats_.update(sim_.timeSeconds, dt, sim_.robots);
+    stats_.maybePrint(sim_.timeSeconds);
 }
 
-void App::initializeRobot() {
-    initRobot(sim_.robot, 1, Int2{cfg::kRobotSpawnX, cfg::kRobotSpawnZ}, grid_);
-    sim_.robot.heading = 0.0f;
-    sim_.robot.targetHeading = 0.0f;
+void App::initializeRobots() {
+    sim_.robots.clear();
+    for (int i = 0; i < cfg::kRobotCount; ++i) {
+        Robot robot;
+        const Int2 cell{cfg::kRobotSpawnCells[i][0], cfg::kRobotSpawnCells[i][1]};
+        initRobot(robot, i + 1, cell, grid_, 0.0f);
+        sim_.robots.push_back(robot);
+    }
 
-    std::printf("[robot] Phase 6: shuttle #%d ready at cell (%d,%d); "
-                "SPACE dispatches a random occupied slot; lift %.2f-%.2f m\n",
-                sim_.robot.id, sim_.robot.cell.x, sim_.robot.cell.z,
-                cfg::kRobotLiftMin, cfg::kRobotLiftMax);
+    std::printf("[fleet] %d robots ready at the bottom cross-aisle; "
+                "O toggles auto orders, SPACE queues a manual order\n",
+                cfg::kRobotCount);
     std::fflush(stdout);
 }
 
-void App::dispatchRandomTask() {
-    if (sim_.robot.state != RobotState::Idle) {
-        std::printf("[task] robot #%d is busy (%s); wait for the current task\n",
-                    sim_.robot.id, "active");
+void App::enqueueManualOrder() {
+    const int taskId =
+        taskQueue_.enqueueRandomPick(grid_, sim_.timeSeconds, true);
+    if (taskId < 0) {
+        std::printf("[orders] manual order rejected: no unreserved pickable slot\n");
         std::fflush(stdout);
-        return;
     }
-
-    std::vector<std::pair<Int2, int>> candidates;
-    for (const Int2& rack : grid_.rackCells()) {
-        for (int level = cfg::kRobotMinPickLevel; level < grid_.levels(); ++level) {
-            if (grid_.slot(rack.x, rack.z, level).occupied) {
-                candidates.emplace_back(rack, level);
-            }
-        }
-    }
-
-    if (candidates.empty()) {
-        std::printf("[task] no occupied pickable slot remains\n");
-        std::fflush(stdout);
-        return;
-    }
-
-    std::uniform_int_distribution<int> pick(
-        0, static_cast<int>(candidates.size()) - 1);
-    const auto [rackCell, level] = candidates[pick(rng_)];
-    const Int2 access = grid_.accessCell(rackCell.x, rackCell.z);
-    if (access.x < 0) {
-        std::printf("[task] rack (%d,%d) has no access cell\n", rackCell.x, rackCell.z);
-        std::fflush(stdout);
-        return;
-    }
-
-    const int taskId = nextTaskId_++;
-    const bool assigned = assignPickTask(
-        sim_.robot, grid_, taskId, rackCell, level, access,
-        Int2{cfg::kRobotBayAccessX, cfg::kRobotBayAccessZ},
-        Int2{cfg::kRobotBayDropX, cfg::kRobotBayDropZ});
-    if (!assigned) {
-        std::printf("[task] #%d could not be assigned from cell (%d,%d)\n",
-                    taskId, sim_.robot.cell.x, sim_.robot.cell.z);
-    } else {
-        std::printf("[task] #%d assigned: rack (%d,%d,L%d) via (%d,%d), "
-                    "%zu path cells\n",
-                    taskId, rackCell.x, rackCell.z, level, access.x, access.z,
-                    sim_.robot.path.size());
-    }
-    std::fflush(stdout);
 }
 
 void App::handleRobotEvent(const RobotEvent& event) {
+    Robot* robot = nullptr;
+    for (Robot& candidate : sim_.robots) {
+        if (candidate.id == event.robotId) {
+            robot = &candidate;
+            break;
+        }
+    }
+
     switch (event.type) {
         case RobotEventType::None:
             break;
 
         case RobotEventType::Picked: {
-            Slot& slot = grid_.slot(event.rackCell.x, event.rackCell.z,
-                                    event.rackLevel);
-            slot.occupied = false;
-            std::printf("[task] #%d picked box variant %u at R(%d,%d,L%d); "
-                        "rack slot now empty\n",
+            if (taskQueue_.findTask(event.taskId) != nullptr) {
+                taskQueue_.onPicked(event.taskId, grid_, sim_.timeSeconds);
+            } else {
+                Slot& slot = grid_.slot(event.rackCell.x, event.rackCell.z,
+                                        event.rackLevel);
+                slot.occupied = false;
+                slot.reserved = false;
+            }
+            std::printf("[task] #%d picked box variant %u at R(%d,%d,L%d) "
+                        "by robot #%d; rack slot now empty\n",
                         event.taskId, static_cast<unsigned>(event.variant),
-                        event.rackCell.x, event.rackCell.z, event.rackLevel);
+                        event.rackCell.x, event.rackCell.z, event.rackLevel,
+                        event.robotId);
             std::fflush(stdout);
             break;
         }
 
-        case RobotEventType::Dropped:
+        case RobotEventType::Dropped: {
             sim_.bayDrops.push_back(BayDrop{event.bayCell, event.variant});
             while (sim_.bayDrops.size() >
                    static_cast<std::size_t>(cfg::kBayDropVisualLimit)) {
                 sim_.bayDrops.erase(sim_.bayDrops.begin());
             }
-            std::printf("[task] #%d DONE: box variant %u dropped at bay (%d,%d); "
-                        "battery %.0f%%\n",
+
+            const Task* task =
+                taskQueue_.onCompleted(event.taskId, sim_.timeSeconds);
+            if (task != nullptr) {
+                stats_.recordCompletion(*task);
+            }
+
+            const double battery = robot != nullptr
+                                       ? static_cast<double>(robot->battery) * 100.0
+                                       : 0.0;
+            std::printf("[task] #%d DONE: box variant %u dropped at bay (%d,%d) "
+                        "by robot #%d; battery %.0f%%; done=%d\n",
                         event.taskId, static_cast<unsigned>(event.variant),
-                        event.bayCell.x, event.bayCell.z,
-                        static_cast<double>(sim_.robot.battery) * 100.0);
+                        event.bayCell.x, event.bayCell.z, event.robotId, battery,
+                        taskQueue_.doneCount());
             std::fflush(stdout);
             break;
+        }
 
         case RobotEventType::Failed:
+            taskQueue_.onFailed(event.taskId, grid_, sim_.timeSeconds);
             std::printf("[task] #%d FAILED for robot #%d at cell (%d,%d)\n",
-                        event.taskId, event.robotId, sim_.robot.cell.x,
-                        sim_.robot.cell.z);
+                        event.taskId, event.robotId,
+                        robot != nullptr ? robot->cell.x : -1,
+                        robot != nullptr ? robot->cell.z : -1);
             std::fflush(stdout);
             break;
     }
@@ -484,8 +487,13 @@ void App::renderPathOverlay() const {
         return;
     }
 
-    const bool activePath =
-        !sim_.robot.path.empty() && sim_.robot.state != RobotState::Idle;
+    bool activePath = false;
+    for (const Robot& robot : sim_.robots) {
+        if (!robot.path.empty() && robot.state != RobotState::Idle) {
+            activePath = true;
+            break;
+        }
+    }
     if (!activePath && demoPath_.empty()) {
         return;
     }
@@ -497,7 +505,11 @@ void App::renderPathOverlay() const {
     glDepthMask(GL_FALSE);
 
     if (activePath) {
-        drawPath(sim_.robot.path, sim_.robot.pathTurnPoints);
+        for (const Robot& robot : sim_.robots) {
+            if (!robot.path.empty() && robot.state != RobotState::Idle) {
+                drawPath(robot.path, robot.pathTurnPoints);
+            }
+        }
     } else {
         drawPath(demoPath_.cells, demoPath_.turnPoints);
     }
@@ -525,7 +537,9 @@ void App::onDisplay() {
     environment_.renderAnimated(textures_, sim_.timeSeconds);
     environment_.renderDecals(grid_, textures_);
     renderPathOverlay();
-    drawRobot(sim_.robot, textures_);
+    for (const Robot& robot : sim_.robots) {
+        drawRobot(robot, textures_);
+    }
     renderDebugOverlay();
 
     glutSwapBuffers();
@@ -598,8 +612,16 @@ void App::onKeyboard(unsigned char key) {
         case 'T':
             togglePathOverlay();
             break;
+        case 'o':
+        case 'O':
+            taskQueue_.setAutoEnabled(!taskQueue_.autoEnabled());
+            std::printf("[orders] auto orders %s (%.2f orders/s)\n",
+                        taskQueue_.autoEnabled() ? "ON" : "OFF",
+                        taskQueue_.autoRate());
+            std::fflush(stdout);
+            break;
         case ' ':
-            dispatchRandomTask();
+            enqueueManualOrder();
             break;
         default:
             break;
@@ -708,5 +730,12 @@ void App::logSummary() const {
     const double ratio = wallSeconds > 1e-6 ? sim_.timeSeconds / wallSeconds : 0.0;
     std::printf("[app] closed: wall %.2f s, sim %.2f s (%.2fx real time), %llu ticks, %d frames\n",
                 wallSeconds, sim_.timeSeconds, ratio, stepClock_.ticks(), framesRendered_);
+    std::printf("[app] tasks: done %d, active %d, pending %d, failed %d; "
+                "avg %.1f s, %.1f orders/min, util %.0f%%\n",
+                taskQueue_.doneCount(), taskQueue_.activeCount(),
+                taskQueue_.pendingCount(), taskQueue_.failedCount(),
+                stats_.averageCompletionSeconds(),
+                stats_.ordersPerMinute(sim_.timeSeconds),
+                stats_.utilization() * 100.0);
     std::fflush(stdout);
 }
