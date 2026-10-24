@@ -1,0 +1,147 @@
+// main.cpp
+// GLUT setup and callbacks only. All application logic lives in App.
+#include <GL/freeglut.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+
+#include "app.h"
+#include "config.h"
+
+namespace {
+
+std::unique_ptr<App> g_app;
+
+void onDisplay() {
+    if (g_app) {
+        g_app->onDisplay();
+    }
+}
+
+void onIdle() {
+    if (g_app) {
+        g_app->onIdle();
+    }
+}
+
+void onReshape(int width, int height) {
+    if (g_app) {
+        g_app->onReshape(width, height);
+    }
+}
+
+void onKeyboard(unsigned char key, int /*x*/, int /*y*/) {
+    if (g_app) {
+        g_app->onKeyboard(key);
+    }
+}
+
+void onClose() {
+    if (g_app) {
+        g_app->requestExit();
+    }
+}
+
+void printUsage(const char* executable) {
+    std::printf("Usage: %s [options]\n", executable);
+    std::printf("  --frames N   render N frames then exit (automated smoke test)\n");
+    std::printf("  -h, --help   show this help\n");
+    std::printf("\nControls: ESC quits.\n");
+}
+
+struct Options {
+    int frameLimit = 0;
+    bool showHelp = false;
+};
+
+bool parsePositiveInt(const char* text, int& value) {
+    if (text == nullptr || *text == '\0') {
+        return false;
+    }
+    char* end = nullptr;
+    const long parsed = std::strtol(text, &end, 10);
+    if (end == text || *end != '\0' || parsed < 0 || parsed > 100000000L) {
+        return false;
+    }
+    value = static_cast<int>(parsed);
+    return true;
+}
+
+bool parseOptions(int argc, char** argv, Options& options) {
+    for (int i = 1; i < argc; ++i) {
+        const char* arg = argv[i];
+        if (std::strcmp(arg, "-h") == 0 || std::strcmp(arg, "--help") == 0) {
+            options.showHelp = true;
+        } else if (std::strcmp(arg, "--frames") == 0) {
+            if (i + 1 >= argc || !parsePositiveInt(argv[++i], options.frameLimit)) {
+                std::fprintf(stderr, "--frames expects a non-negative integer\n");
+                return false;
+            }
+        } else if (std::strncmp(arg, "--frames=", 9) == 0) {
+            if (!parsePositiveInt(arg + 9, options.frameLimit)) {
+                std::fprintf(stderr, "--frames expects a non-negative integer\n");
+                return false;
+            }
+        } else {
+            std::fprintf(stderr, "Unknown option: %s\n", arg);
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    Options options;
+    if (!parseOptions(argc, argv, options)) {
+        printUsage(argv[0]);
+        return 2;
+    }
+    if (options.showHelp) {
+        printUsage(argv[0]);
+        return 0;
+    }
+
+    glutInit(&argc, argv);
+
+    // Stencil is requested now because Phase 14 uses it for planar shadows,
+    // and a GLUT window cannot add buffers after creation. Multisampling is a
+    // request: software/remote drivers may return fewer samples (or none).
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA | GLUT_DEPTH |
+                        GLUT_STENCIL | GLUT_MULTISAMPLE);
+    glutInitContextVersion(2, 1);
+    glutInitContextProfile(GLUT_COMPATIBILITY_PROFILE);
+    glutInitWindowSize(cfg::kWindowWidth, cfg::kWindowHeight);
+    glutInitWindowPosition(cfg::kWindowPosX, cfg::kWindowPosY);
+
+    if (glutCreateWindow(cfg::kWindowTitle) == 0) {
+        std::fprintf(stderr, "Failed to create an OpenGL/GLUT window.\n");
+        return 1;
+    }
+
+    // Make closing the window return from glutMainLoop so main() can clean up
+    // instead of terminating the process from inside freeglut.
+    glutSetOption(GLUT_ACTION_ON_WINDOW_CLOSE, GLUT_ACTION_GLUTMAINLOOP_RETURNS);
+
+    g_app = std::make_unique<App>();
+    g_app->setFrameLimit(options.frameLimit);
+    g_app->onInit();
+
+    glutDisplayFunc(onDisplay);
+    glutIdleFunc(onIdle);
+    glutReshapeFunc(onReshape);
+    glutKeyboardFunc(onKeyboard);
+    glutCloseFunc(onClose);
+
+    glutMainLoop();
+
+    // freeglut has already released its window/context state when the main
+    // loop returns (GLUT_ACTION_GLUTMAINLOOP_RETURNS); do not call
+    // glutDestroyWindow here.
+    g_app->logSummary();
+    g_app.reset();
+    return 0;
+}

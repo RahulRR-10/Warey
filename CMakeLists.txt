@@ -1,0 +1,97 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(warehouse_twin
+    VERSION 0.1.0
+    DESCRIPTION "Autonomous Warehouse Swarm & 3D AS/RS Digital Twin"
+    LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Single-config generators (Ninja, Makefiles) default to Release. Multi-config
+# generators (Visual Studio) pick the configuration at build time instead.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+find_package(OpenGL REQUIRED)
+
+# ---------------------------------------------------------------------------
+# freeglut is vendored (third_party/freeglut) so a fresh checkout builds
+# without a system package manager. Only the static library is needed.
+# ---------------------------------------------------------------------------
+set(FREEGLUT_BUILD_SHARED_LIBS OFF CACHE BOOL "Build freeglut shared library" FORCE)
+set(FREEGLUT_BUILD_STATIC_LIBS ON  CACHE BOOL "Build freeglut static library" FORCE)
+set(FREEGLUT_BUILD_DEMOS      OFF CACHE BOOL "Build freeglut demos" FORCE)
+set(FREEGLUT_INSTALL_MAN_PAGES OFF CACHE BOOL "Install freeglut man pages" FORCE)
+
+# freeglut 3.8 declares a minimum policy version older than CMake 4 supports.
+# 3.5 is the lowest policy level accepted by CMake 4 and is sufficient here.
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.0)
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5 CACHE STRING "Minimum policy version for old third-party projects" FORCE)
+endif()
+
+add_subdirectory(third_party/freeglut EXCLUDE_FROM_ALL)
+
+# ---------------------------------------------------------------------------
+# Main application
+# ---------------------------------------------------------------------------
+add_executable(warehouse_twin
+    src/main.cpp
+    src/app.cpp
+)
+
+target_include_directories(warehouse_twin PRIVATE
+    src
+)
+
+# Third-party headers are treated as system headers so their warnings do not
+# drown out warnings from our own code.
+target_include_directories(warehouse_twin SYSTEM PRIVATE
+    third_party/freeglut/include
+    third_party/stb
+    third_party/miniaudio
+)
+
+target_link_libraries(warehouse_twin PRIVATE
+    freeglut_static
+    OpenGL::GL
+)
+
+set_target_properties(warehouse_twin PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+
+if(WIN32)
+    target_compile_definitions(warehouse_twin PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+endif()
+
+if(MSVC)
+    target_compile_options(warehouse_twin PRIVATE /W4 /permissive- /utf-8)
+    target_compile_definitions(warehouse_twin PRIVATE _CRT_SECURE_NO_WARNINGS)
+else()
+    target_compile_options(warehouse_twin PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# ---------------------------------------------------------------------------
+# Tests (no GL context required)
+# ---------------------------------------------------------------------------
+option(WAREHOUSE_BUILD_TESTS "Build the small unit-test executables" ON)
+
+if(WAREHOUSE_BUILD_TESTS)
+    enable_testing()
+
+    add_executable(fixed_timestep_test tests/test_fixed_timestep.cpp)
+    target_include_directories(fixed_timestep_test PRIVATE src)
+    set_target_properties(fixed_timestep_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(MSVC)
+        target_compile_options(fixed_timestep_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(fixed_timestep_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME fixed_timestep COMMAND fixed_timestep_test)
+endif()

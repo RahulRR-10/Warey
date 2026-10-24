@@ -1,0 +1,29 @@
+# Build output
+build/
+out/
+cmake-build-*/
+
+# IDE files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Compiled artefacts
+*.exe
+*.dll
+*.lib
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.o
+*.a
+*.so
+*.dylib
+
+# CMake leftovers
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
