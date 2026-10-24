@@ -68,31 +68,22 @@ $g.Dispose()
 Save-Texture $bmp "floor_concrete.png"
 
 # ---------------------------------------------------------------------------
-# floor_lane (512): dark lane surface with a yellow centre stripe and dashes.
+# floor_lane (512): transparent alpha decal with a dashed yellow lane line.
+# The line runs along U (the strip length) and sits at V = 0.5, so the same
+# texture works for lanes drawn along X or Z when the strip helper picks the
+# perpendicular axis.
 # ---------------------------------------------------------------------------
 $bmp = [System.Drawing.Bitmap]::new(512, 512)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.Clear((New-Color 255 66 69 72))
-$rng = [System.Random]::new(22)
-for ($i = 0; $i -lt 3000; $i++) {
-    $x = $rng.Next(0, 512); $y = $rng.Next(0, 512); $s = $rng.Next(1, 4)
-    $v = $rng.Next(45, 95); $a = $rng.Next(15, 55)
-    $brush = New-Brush $a $v $v $v
-    $g.FillEllipse($brush, $x, $y, $s, $s)
-    $brush.Dispose()
-}
+$g.Clear([System.Drawing.Color]::Transparent)
 $yellow = New-Brush 255 224 182 34
-$g.FillRectangle($yellow, 0, 224, 512, 64)
-$yellow.Dispose()
-$edge = New-Pen 120 130 103 20 3.0
-$g.DrawLine($edge, 0, 224, 512, 224)
-$g.DrawLine($edge, 0, 287, 512, 287)
-$edge.Dispose()
-$white = New-Brush 255 218 220 220
 for ($x = 0; $x -lt 512; $x += 128) {
-    $g.FillRectangle($white, $x, 64, 64, 9)
-    $g.FillRectangle($white, $x + 64, 440, 64, 9)
+    $g.FillRectangle($yellow, $x, 192, 80, 128)
 }
+$yellow.Dispose()
+$white = New-Brush 200 218 220 220
+$g.FillRectangle($white, 0, 48, 512, 16)
+$g.FillRectangle($white, 0, 448, 512, 16)
 $white.Dispose()
 $g.Dispose()
 Save-Texture $bmp "floor_lane.png"
@@ -118,12 +109,12 @@ $g.Dispose()
 Save-Texture $bmp "floor_hazard.png"
 
 # ---------------------------------------------------------------------------
-# floor_grime (512): oil stains and dirt over a grey floor patch.
+# floor_grime (512): transparent alpha decal with oil stains and dirt.
 # ---------------------------------------------------------------------------
 $bmp = [System.Drawing.Bitmap]::new(512, 512)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-$g.Clear((New-Color 255 83 80 73))
+$g.Clear([System.Drawing.Color]::Transparent)
 $rng = [System.Random]::new(77)
 for ($i = 0; $i -lt 2600; $i++) {
     $x = $rng.Next(0, 512); $y = $rng.Next(0, 512)

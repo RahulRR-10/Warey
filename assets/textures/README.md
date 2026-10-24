@@ -1,4 +1,4 @@
-# Phase 2 textures
+# Phase 2/3 placeholder textures
 
 These are generated placeholder textures, not final art. They exist so the
 texture pipeline and every later phase can be developed with the correct
@@ -19,9 +19,9 @@ with final CC0 textures and update `CREDITS.md` when the art pass happens.
 | Key | File | Placeholder size | Intended use |
 |---|---|---|---|
 | `floor_concrete` | `floor_concrete.png` | 1024 | Tiled warehouse floor, 3 m repeat |
-| `floor_lane` | `floor_lane.png` | 512 | Painted lane surface / decal |
+| `floor_lane` | `floor_lane.png` | 512 | Alpha lane-marking decal (transparent background) |
 | `floor_hazard` | `floor_hazard.png` | 512 | Hazard-striped floor patches |
-| `floor_grime` | `floor_grime.png` | 512 | Oil and dirt decals |
+| `floor_grime` | `floor_grime.png` | 512 | Alpha oil/dirt decal (transparent background) |
 | `wall_corrugated` | `wall_corrugated.png` | 512 | Corrugated wall panels |
 | `ceiling_panel` | `ceiling_panel.png` | 512 | Suspended ceiling and lights |
 | `rack_steel` | `rack_steel.png` | 512 | Rack uprights and beams |
@@ -40,5 +40,6 @@ with final CC0 textures and update `CREDITS.md` when the art pass happens.
 2048 px. The texture manager does not depend on a specific size.
 
 All images are RGBA PNGs. The loader flips them vertically, builds mipmaps and
-sets `GL_REPEAT`; decals that must not tile will need per-texture wrap modes in a
-later phase.
+sets `GL_REPEAT`; the Phase 3 floor decals are alpha-blended with a small
+y-offset and `glPolygonOffset`. Decals that must not tile will need per-texture
+wrap modes in a later phase.

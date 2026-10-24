@@ -27,15 +27,20 @@ inline constexpr double kMaxFrameDelta         = 0.1;        // clamp a stalled 
 inline constexpr int    kMaxSimStepsPerFrame   = 8;          // spiral-of-death guard
 
 // ---------------------------------------------------------------------------
-// Test-scene lighting (temporary until Phase 9's LightManager)
+// Lighting (temporary until Phase 9's LightManager)
 // ---------------------------------------------------------------------------
-inline constexpr float kClearColor[4] = {0.055f, 0.065f, 0.085f, 1.0f};
-inline constexpr float kAmbientLight[4] = {0.20f, 0.21f, 0.24f, 1.0f};
+inline constexpr float kClearColor[4] = {0.045f, 0.052f, 0.065f, 1.0f};
+inline constexpr float kAmbientLight[4] = {0.28f, 0.29f, 0.33f, 1.0f};
 
 // Directional key light. w = 0 means "infinitely far"; the vector points from
 // the scene towards the light.
 inline constexpr float kKeyLightPosition[4] = {0.45f, 1.0f, 0.65f, 0.0f};
-inline constexpr float kKeyLightDiffuse[4]  = {1.00f, 0.97f, 0.92f, 1.0f};
+inline constexpr float kKeyLightDiffuse[4]  = {0.95f, 0.93f, 0.88f, 1.0f};
+
+// A dim opposite-direction fill keeps the rack backs and side faces readable
+// until the Phase 9 lighting pass.
+inline constexpr float kFillLightPosition[4] = {-0.45f, 0.65f, -0.55f, 0.0f};
+inline constexpr float kFillLightDiffuse[4]  = {0.30f, 0.31f, 0.35f, 1.0f};
 
 // Separate-specular material. Textures are modulated by diffuse lighting and
 // the highlight is added afterwards (GL_SEPARATE_SPECULAR_COLOR).
@@ -43,7 +48,7 @@ inline constexpr float kMaterialSpecular[4] = {0.18f, 0.18f, 0.18f, 1.0f};
 inline constexpr float kMaterialShininess = 24.0f;
 
 // ---------------------------------------------------------------------------
-// Textures and the Phase 2 test scene
+// Textures
 // ---------------------------------------------------------------------------
 inline constexpr const char* kTextureDir = "assets/textures";
 
@@ -51,40 +56,138 @@ inline constexpr const char* kTextureDir = "assets/textures";
 inline constexpr float kFloorMetersPerRepeat = 3.0f;
 inline constexpr float kPropMetersPerRepeat = 1.0f;
 inline constexpr float kWheelMetersPerRepeat = 0.8f;
-
-// Test floor: 24 x 12 m, tessellated once per metre for per-vertex lighting.
-inline constexpr float kTextureTestFloorWidth = 24.0f;
-inline constexpr float kTextureTestFloorDepth = 12.0f;
-inline constexpr int   kTextureTestFloorSubdivX = 24;
-inline constexpr int   kTextureTestFloorSubdivZ = 12;
-
-// One box per non-wheel texture in a 4 x 4 grid.
-inline constexpr int   kTextureTestColumns = 4;
-inline constexpr int   kTextureTestRows = 4;
-inline constexpr float kTextureTestSpacing = 2.2f;
-inline constexpr float kTextureTestBoxSize = 1.2f;
-inline constexpr float kTextureTestBoxY = 0.6f;
-
-// The tyre texture is demonstrated on a horizontal cylinder (a wheel).
-inline constexpr float kTextureTestWheelPosition[3] = {5.2f, 0.45f, 4.2f};
-inline constexpr float kTextureTestWheelRadius = 0.45f;
-inline constexpr float kTextureTestWheelWidth = 0.9f;
-inline constexpr int   kTextureTestWheelSegments = 24;
+inline constexpr float kWallMetersPerRepeat = 3.0f;
+inline constexpr float kCeilingMetersPerRepeat = 3.0f;
+inline constexpr float kRackMetersPerRepeat = 1.0f;
+inline constexpr float kLaneMetersPerRepeat = 1.0f;
+inline constexpr float kHazardMetersPerRepeat = 0.8f;
+inline constexpr float kGrimeMetersPerRepeat = 3.0f;
 
 // ---------------------------------------------------------------------------
-// World / debug grid (Phase 1)
-// The real warehouse grid arrives in Phase 3. For now the debug grid is
-// centred on the origin so the texture test scene sits in the middle of it.
+// World grid and map (build-plan section 5)
 // ---------------------------------------------------------------------------
 inline constexpr float kCellSize = 1.5f;   // metres per cell
 inline constexpr int   kGridWidth = 24;    // cells along X
 inline constexpr int   kGridHeight = 12;   // cells along Z
 
-inline constexpr float kDebugGridY = 0.01f;
-inline constexpr float kDebugAxisY = 0.02f;
+// Legend: '#' rack, '.' aisle, 'B' delivery bay, 'C' charging station.
+// Rows are fixed-width; Grid::generate() validates each row at startup and
+// reports malformed rows instead of silently building a broken layout.
+inline constexpr char kMapRows[kGridHeight][kGridWidth + 1] = {
+    "C.C.C.C.C...............",
+    "........................",
+    ".##.##.##.##.##.........",
+    ".##.##.##.##.##.........",
+    ".##.##.##.##.##.........",
+    ".##.##.##.##.##......BBB",
+    ".##.##.##.##.##......BBB",
+    ".##.##.##.##.##......BBB",
+    ".##.##.##.##.##.........",
+    ".##.##.##.##.##.........",
+    ".##.##.##.##.##.........",
+    "........................",
+};
+
+// Rack storage levels. The shelf height is the top of the supporting beam and
+// the bottom of a box stored on that level.
+inline constexpr int   kRackLevels = 4;
+inline constexpr float kRackShelfHeights[kRackLevels] = {0.30f, 1.20f, 2.10f, 3.00f};
+inline constexpr float kRackHeight = 3.60f;
+inline constexpr float kRackUprightSize = 0.08f;
+inline constexpr float kRackBeamHeight = 0.08f;
+inline constexpr float kRackBeamThickness = 0.06f;
+inline constexpr float kRackTopBeamY = 3.54f;
+inline constexpr float kRackFillRatio = 0.60f;
+inline constexpr unsigned int kInventorySeed = 20261024u;
+
+inline constexpr float kBoxSize[3] = {0.60f, 0.40f, 0.50f};
+inline constexpr float kShelfPlateMargin = 0.10f;
+inline constexpr float kShelfPlateThickness = 0.05f;
+
+inline constexpr float kCeilingHeight = 6.0f;
+
+// One-cell margin around the map. The floor and walls use these bounds.
+inline constexpr float kFloorOriginX = -kCellSize;
+inline constexpr float kFloorOriginZ = -kCellSize;
+inline constexpr float kFloorWidth = (kGridWidth + 2) * kCellSize;
+inline constexpr float kFloorDepth = (kGridHeight + 2) * kCellSize;
+inline constexpr float kWarehouseWidth = kGridWidth * kCellSize;
+inline constexpr float kWarehouseDepth = kGridHeight * kCellSize;
+inline constexpr float kWarehouseCenterX = 0.5f * kWarehouseWidth;
+inline constexpr float kWarehouseCenterZ = 0.5f * kWarehouseDepth;
+inline constexpr float kWallHeight = kCeilingHeight;
+
+// Floor/ceiling tessellation. About 1.5 m per vertex keeps per-vertex lighting
+// smooth once Phase 9 adds real lights.
+inline constexpr int kFloorSubdivX = 26;
+inline constexpr int kFloorSubdivZ = 14;
+inline constexpr int kWallSubdivLength = 26;
+inline constexpr int kWallSubdivHeight = 4;
+inline constexpr int kCeilingSubdivX = 26;
+inline constexpr int kCeilingSubdivZ = 14;
+
+// ---------------------------------------------------------------------------
+// Warehouse geometry (Phase 3)
+// ---------------------------------------------------------------------------
+inline constexpr float kDecalY = 0.012f;
+inline constexpr float kDecalLayerStep = 0.001f;
+inline constexpr float kBayApronLift = 0.0015f;
+inline constexpr float kHazardDecalLift = 0.002f;
+inline constexpr float kLaneWidth = 0.50f;
+inline constexpr float kBayHazardWidth = 0.50f;
+inline constexpr float kChargerHazardSize = 1.30f;
+inline constexpr float kBayDecalInset = 0.20f;
+inline constexpr float kBayDecalColor[4] = {0.12f, 0.28f, 0.45f, 0.20f};
+
+inline constexpr float kConveyorBeltY = 0.78f;
+inline constexpr float kConveyorBeltWidth = 0.90f;
+inline constexpr float kConveyorScrollSpeed = 0.35f; // texture repeats per second
+inline constexpr float kConveyorMetersPerRepeat = 0.8f;
+inline constexpr float kConveyorEndMargin = 0.15f;
+inline constexpr float kConveyorFrameY = 0.70f;
+inline constexpr float kConveyorRailGap = 0.06f;
+inline constexpr float kConveyorRailHeight = 0.10f;
+inline constexpr float kConveyorRailThickness = 0.08f;
+inline constexpr float kConveyorLegSize = 0.08f;
+
+inline constexpr int kPalletCount = 4;
+inline constexpr float kPalletPositions[kPalletCount][2] = {
+    {29.25f, 13.50f},
+    {30.75f, 13.50f},
+    {29.25f, 15.00f},
+    {30.75f, 15.00f},
+};
+inline constexpr float kPalletSize[3] = {1.20f, 0.15f, 1.00f};
+inline constexpr float kPalletY = 0.075f;
+
+inline constexpr int kGrimePatchCount = 5;
+inline constexpr float kGrimePatchPositions[kGrimePatchCount][2] = {
+    {4.50f, 4.50f},
+    {13.50f, 14.50f},
+    {27.00f, 3.00f},
+    {33.00f, 15.00f},
+    {19.50f, 9.00f},
+};
+inline constexpr float kGrimePatchSize = 3.0f;
+
+inline constexpr float kChargerBaseSize[3] = {0.80f, 0.90f, 0.60f};
+inline constexpr float kChargerPanelSize[3] = {0.52f, 0.28f, 0.03f};
+inline constexpr float kChargerPanelY = 0.64f;
+inline constexpr float kChargerPanelZOffset = 0.315f;
+inline constexpr float kChargerPanelColor[3] = {0.15f, 1.0f, 0.35f};
+
+inline constexpr float kLightStripY = 5.97f;
+inline constexpr float kLightStripWidth = 0.35f;
+inline constexpr float kLightStripColor[3] = {1.0f, 0.96f, 0.82f};
+
+// ---------------------------------------------------------------------------
+// Debug overlay (Phase 1)
+// ---------------------------------------------------------------------------
+inline constexpr float kDebugGridY = 0.030f;
+inline constexpr float kDebugAxisY = 0.040f;
 inline constexpr float kDebugGridLineWidth = 1.0f;
 inline constexpr float kDebugAxisLineWidth = 2.5f;
-inline constexpr float kDebugAxisLength = 3.0f;
+inline constexpr float kDebugAxisLength = 4.0f;
 inline constexpr float kDebugGridColor[3] = {0.22f, 0.25f, 0.30f};
 inline constexpr float kDebugAxisXColor[3] = {0.90f, 0.25f, 0.25f};
 inline constexpr float kDebugAxisYColor[3] = {0.25f, 0.90f, 0.30f};
@@ -97,24 +200,26 @@ inline constexpr float kCameraFovYDeg = 60.0f;
 inline constexpr float kCameraNearPlane = 0.1f;
 inline constexpr float kCameraFarPlane = 300.0f;
 
-// Overview orbit camera. The target is the centre of the Phase 2 test scene;
-// Phase 3 will point this at the real warehouse centre.
-inline constexpr float kOverviewTarget[3] = {0.0f, 0.70f, 0.0f};
+// Overview orbit camera. The target is the centre of the warehouse floor.
+inline constexpr float kOverviewTarget[3] = {
+    kWarehouseCenterX, 1.40f, kWarehouseCenterZ
+};
 inline constexpr float kOverviewStartYawDeg = 35.0f;
-inline constexpr float kOverviewStartPitchDeg = 28.0f;
-inline constexpr float kOverviewStartDistance = 12.0f;
+inline constexpr float kOverviewStartPitchDeg = 35.0f;
+inline constexpr float kOverviewStartDistance = 34.0f;
 inline constexpr float kOverviewMinDistance = 3.0f;
-inline constexpr float kOverviewMaxDistance = 60.0f;
+inline constexpr float kOverviewMaxDistance = 90.0f;
 inline constexpr float kOverviewMinPitchDeg = 5.0f;   // keeps the eye above the floor
 inline constexpr float kOverviewMaxPitchDeg = 85.0f;  // avoids the gimbal pole
 inline constexpr float kOverviewOrbitSensitivityDegPerPixel = 0.25f;
 inline constexpr float kOverviewZoomFactor = 1.15f;   // per wheel notch
 
-// Free-fly camera.
-inline constexpr float kFreeFlyStartPosition[3] = {8.0f, 4.0f, 12.0f};
-inline constexpr float kFreeFlyStartYawDeg = -146.0f;
-inline constexpr float kFreeFlyStartPitchDeg = -15.0f;
-inline constexpr float kFreeFlySpeed = 8.0f;          // metres per second
+// Free-fly camera: start inside the open right-hand aisle looking back at the
+// rack field. WASD/QE and Shift are handled by FreeFlyCamera.
+inline constexpr float kFreeFlyStartPosition[3] = {28.0f, 5.0f, 16.0f};
+inline constexpr float kFreeFlyStartYawDeg = -125.0f;
+inline constexpr float kFreeFlyStartPitchDeg = -17.0f;
+inline constexpr float kFreeFlySpeed = 10.0f;         // metres per second
 inline constexpr float kFreeFlyFastMultiplier = 3.0f; // with Shift held
 inline constexpr float kFreeFlyLookSensitivityDegPerPixel = 0.12f;
 inline constexpr float kFreeFlyMinPitchDeg = -85.0f;

@@ -294,3 +294,133 @@ Observed texture log:
   `--frames` smoke run.
 - Texture wrap mode is global `GL_REPEAT`; per-texture clamp modes for decals
   are deferred until the decal system needs them.
+
+---
+
+## Phase 3 — Warehouse environment  [MVP]
+
+**Status: complete** (2026-10-24)
+
+### What was built
+
+- `Grid` (`src/sim/grid.h/.cpp`) parses the 24 x 12 map from `config.h` into
+  aisle/rack/bay/charger cells. It builds the rack, bay and charger cell lists,
+  finds an adjacent drivable access cell for every rack cell (left, right,
+  north, south priority), and validates row widths at startup.
+- Deterministic inventory: a seeded `std::mt19937` pre-fills 226 of 360 rack
+  slots (62.8%, about 60%) with one of three carton variants. Occupancy and
+  variant live in the `Slot` array owned by `Grid`; the renderer only reads it.
+- `Environment` (`src/render/environment.h/.cpp`):
+  - One compiled display list for the floor, four inward-facing corrugated
+    walls, ceiling, light strips, rack uprights/beams, pallets, charger
+    pedestals and conveyor frames.
+  - A second display list for the three conveyor belt surfaces. It is executed
+    with a translated texture matrix, so the belt texture scrolls without
+    rebuilding geometry.
+  - Inventory boxes and their steel shelf plates are drawn separately because
+    occupancy will change in later phases.
+- Floor: 3 m concrete repeat, alpha-blended lane markings down every aisle that
+  borders a rack block, hazard-striped bay border, charger hazard squares, a
+  translucent bay apron and five grime patches. Decals use blending, a 0.012 m
+  y-offset, `glDepthMask(GL_FALSE)` and `glPolygonOffset(-1, -1)`.
+- Racks: 4 levels at 0.30/1.20/2.10/3.00 m, 3.60 m uprights, perimeter shelf
+  beams, a top rail, and a steel shelf plate under each occupied slot so boxes
+  do not appear to float. Empty slots stay open so lower levels remain visible.
+- Delivery bay: three parallel conveyor segments with side rails and legs, an
+  animated belt texture, a tinted bay apron and a yellow/black hazard border.
+- Charging stations: five textured pedestals along the back wall with emissive
+  green status panels and floor hazard squares.
+- Pallets: four wood-textured pallets near the bay, one carrying a carton.
+- Ceiling: textured panels plus emissive light strips over the rack aisles.
+  Walls and ceiling use inward normals, so the outside overview camera gets a
+  cutaway view while the free-fly camera sees a closed interior.
+- Camera/debug updates: overview target is now the warehouse centre
+  (18, 1.4, 9) at a 34 m start distance; the `D` grid is aligned to warehouse
+  coordinates; a dim fill light improves rack readability.
+- `grid_test` (headless CTest) checks map counts, access cells, deterministic
+  inventory bounds, carton variants and slot-centre heights.
+- `floor_lane.png` and `floor_grime.png` were regenerated as transparent alpha
+  decals; the generator and asset notes were updated.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Believable, fully textured warehouse | PASS | Overview capture shows the complete floor, racks, boxes, bay, conveyors, pallets and cutaway walls; free-fly capture from inside shows the ceiling panels, light strips, corrugated walls and rack field |
+| Static geometry compiled into one/few display lists | PASS | Startup log: `[env] static display list + animated belt list compiled`; static scene is one `glCallList`, belts are a second list, inventory is a separate pass |
+| FPS 60+ | PASS | `--frames 300` completed in 2.030 s wall time (~148 FPS); title reports 400-500 FPS on this uncapped driver |
+| Map comes from config and changing it regenerates the scene | PASS | `grid_test`: 24x12 cells, 90 rack, 9 bay, 5 charger; `Grid` reads `cfg::kMapRows`, `kGridWidth`, `kGridHeight` and `kCellSize`; environment derives aisle lanes, bay bounds, conveyors and racks from the grid |
+| Racks have 4 levels and about 60% inventory | PASS | `[grid] 24x12 cells: 90 rack, 9 bay, 5 charger; 226/360 slots occupied` (62.8%); shelf heights 0.30/1.20/2.10/3.00 m |
+| Every rack has a drivable access cell | PASS | `[grid] access cells: 90/90 rack cells have an adjacent aisle`; test verifies every access cell is drivable |
+| Alpha lane/hazard/bay/grime decals | PASS | Lane lines, bay hazard border and bay apron visible in overview capture; decals use blending, y-offset and polygon offset as specified |
+| Animated conveyor belt texture | PASS | Two captures 0.8 s apart: 921 changed samples / 58,800 total channel difference in the belt region; animation is a texture-matrix translation, not geometry rebuild |
+| Charging stations with emissive panels | PASS | Five pedestals and green panels visible along the back wall; hazard squares are drawn on the floor |
+| Pallets near the bay | PASS | Four wooden pallets visible beside the delivery bay, one with a carton |
+| Existing fixed-timestep test still passes | PASS | `ctest --test-dir build -C Release --output-on-failure` -> 2/2 passed (`fixed_timestep`, `grid`) |
+| App still runs and exits cleanly | PASS | `warehouse_twin.exe --frames 300` rendered 300 frames, logged the environment lists and texture load, and exited with code 0 |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --frames 300
+```
+
+Observed startup excerpt:
+
+```
+[tex] anisotropy     : 8.0x
+[tex] loaded 17/17 textures; 0 fallback(s)
+[grid] access cells: 90/90 rack cells have an adjacent aisle
+[grid] 24x12 cells: 90 rack, 9 bay, 5 charger; 226/360 slots occupied
+[env] static display list + animated belt list compiled
+[init] OpenGL version : 4.6.0 NVIDIA 617.42
+[init] Renderer       : NVIDIA GeForce GTX 1650 Ti/PCIe/SSE2
+[init] Camera         : Overview (1 = overview, 4 = free-fly, D = debug grid)
+[init] Textures       : 17/17 loaded (0 fallback)
+[smoke] rendered 300 frames; exiting
+```
+
+### Design decisions
+
+- **Grid is the single source of truth.** Cell types, access cells, bay bounds,
+  conveyor extents and inventory all come from `Grid`; draw code does not
+  duplicate the map. The renderer takes `const Grid&` and cannot mutate
+  occupancy.
+- **Static vs. dynamic split.** Stable geometry is compiled once; inventory is
+  a separate pass because Phase 5 will change slot occupancy; belts are a
+  separate list because only their texture matrix changes.
+- **Cutaway by normals.** Walls and ceiling are drawn with inward-facing
+  normals. Back-face culling then hides the near wall/ceiling from the external
+  overview camera, while the free-fly camera inside sees a closed room. This
+  avoids a special "cutaway mode" or alpha walls.
+- **Decals generated from the map.** Lane strips are placed on aisle columns and
+  rows that border racks; bay bounds and charger squares come from cell lists.
+  There are no hard-coded lane coordinates.
+- **Shelf plates only under occupied slots.** Full shelves at every cell would
+  hide the levels below from the overview camera. Drawing a plate only where a
+  box exists supports the box visually while leaving empty cells open.
+- **Texture-matrix belt animation.** The belt display list stores only geometry
+  and UVs; each frame translates the texture matrix by
+  `fmod(time * kConveyorScrollSpeed, 1)`. No vertex or UV buffers are rebuilt.
+- **Fixed map validation.** `Grid::generate()` checks every row length and
+  reports malformed rows; it also reports rack cells with no access cell. The
+  headless `grid_test` catches accidental map/count changes.
+
+### Known issues / deferred
+
+- Lighting is still the temporary two-directional-light setup. Ceiling strips
+  are emissive quads, not real lights; Phase 9 replaces this with `LightManager`.
+- Placeholder art remains simple; final CC0 textures and more carton variation
+  are deferred to the art pass.
+- Cartons are axis-aligned and share one size. Random yaw/scale and per-slot
+  pallets can be added when inventory becomes dynamic.
+- Decals use `GL_REPEAT`; a per-texture clamp mode will be useful for
+  non-tiling bay logos or signage.
+- No shadows, ambient occlusion or post-processing yet; the cutaway relies on
+  culling and the temporary lights.
+- Free-fly has no collision with racks/walls; camera collision is a later phase.
+- The `grid_test` count assertions are intentionally tied to the current map;
+  update them when the map changes.

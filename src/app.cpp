@@ -1,6 +1,6 @@
 ﻿// app.cpp
-// Phase 2 implementation: texture test scene on the fixed-timestep loop.
-// The warehouse simulation itself arrives in later phases.
+// Phase 3 implementation: fixed-timestep loop plus the static warehouse
+// environment, inventory, animated conveyor belts and alpha floor decals.
 #include "app.h"
 
 #include <GL/freeglut.h>
@@ -13,9 +13,6 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
-
-#include "math_utils.h"
-#include "render/draw_utils.h"
 
 // Windows' <GL/gl.h> only declares OpenGL 1.1 constants. These are core
 // OpenGL 1.2/1.3, so define them locally instead of adding GLEW just for
@@ -76,6 +73,9 @@ void App::onInit() {
     camera_.apply(viewportWidth_, viewportHeight_);
     const std::size_t loadedTextures = textures_.loadAll(cfg::kTextureDir);
 
+    grid_.generate();
+    environment_.build(grid_, textures_);
+
     const GLubyte* version = glGetString(GL_VERSION);
     const GLubyte* renderer = glGetString(GL_RENDERER);
     GLint stencilBits = 0;
@@ -128,7 +128,7 @@ void App::setupGL() {
     glShadeModel(GL_SMOOTH);
     glEnable(GL_MULTISAMPLE);
 
-    // Temporary test-scene lighting. Phase 9 replaces this with LightManager
+    // Temporary warehouse lighting. Phase 9 replaces this with LightManager
     // (camera-relative light setup, headlights, beacons, emergency mode).
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
@@ -136,6 +136,9 @@ void App::setupGL() {
     glEnable(GL_LIGHT0);
     glLightfv(GL_LIGHT0, GL_POSITION, cfg::kKeyLightPosition);
     glLightfv(GL_LIGHT0, GL_DIFFUSE, cfg::kKeyLightDiffuse);
+    glEnable(GL_LIGHT1);
+    glLightfv(GL_LIGHT1, GL_POSITION, cfg::kFillLightPosition);
+    glLightfv(GL_LIGHT1, GL_DIFFUSE, cfg::kFillLightDiffuse);
     glLightModelfv(GL_LIGHT_MODEL_AMBIENT, cfg::kAmbientLight);
 
     // Specular highlights are added after texturing, so the diffuse texture
@@ -204,8 +207,15 @@ void App::onDisplay() {
 
     // Camera::apply() sets viewport, projection and view for this frame.
     camera_.apply(viewportWidth_, viewportHeight_);
+
+    // Opaque static geometry, inventory boxes and animated belts first; the
+    // alpha-blended floor decals go last so depth testing hides them behind
+    // racks and boxes.
+    environment_.renderStatic();
+    environment_.renderInventory(grid_, textures_);
+    environment_.renderAnimated(textures_, sim_.timeSeconds);
+    environment_.renderDecals(grid_, textures_);
     renderDebugOverlay();
-    renderTextureTestScene();
 
     glutSwapBuffers();
 
@@ -315,90 +325,33 @@ void App::setCameraMode(CameraMode mode) {
     updateWindowTitle();
 }
 
-void App::renderTextureTestScene() const {
-    glColor3f(1.0f, 1.0f, 1.0f);
-
-    const float halfWidth = 0.5f * cfg::kTextureTestFloorWidth;
-    const float halfDepth = 0.5f * cfg::kTextureTestFloorDepth;
-    textures_.bind(TextureId::FloorConcrete);
-    drawTexturedQuad(
-        {-halfWidth, 0.0f, -halfDepth},
-        {0.0f, 0.0f, cfg::kTextureTestFloorDepth},
-        {cfg::kTextureTestFloorWidth, 0.0f, 0.0f},
-        cfg::kFloorMetersPerRepeat,
-        cfg::kTextureTestFloorSubdivZ,
-        cfg::kTextureTestFloorSubdivX);
-
-    const TextureEntry* entries = textureManifestData();
-    const std::size_t entryCount = textureManifestSize();
-    const int maxSlots = cfg::kTextureTestColumns * cfg::kTextureTestRows;
-    int slot = 0;
-    for (std::size_t i = 0; i < entryCount && slot < maxSlots; ++i) {
-        if (entries[i].id == TextureId::RobotTire) {
-            continue;
-        }
-
-        const int column = slot % cfg::kTextureTestColumns;
-        const int row = slot / cfg::kTextureTestColumns;
-        const float x = (static_cast<float>(column) -
-                         0.5f * static_cast<float>(cfg::kTextureTestColumns - 1)) *
-                        cfg::kTextureTestSpacing;
-        const float z = (static_cast<float>(row) -
-                         0.5f * static_cast<float>(cfg::kTextureTestRows - 1)) *
-                        cfg::kTextureTestSpacing;
-
-        textures_.bind(entries[i].id);
-        drawTexturedBox({x, cfg::kTextureTestBoxY, z},
-                        {cfg::kTextureTestBoxSize, cfg::kTextureTestBoxSize,
-                         cfg::kTextureTestBoxSize},
-                        cfg::kPropMetersPerRepeat);
-        ++slot;
-    }
-
-    // The tyre texture is shown on a horizontal cylinder so the UVs and
-    // normals of the wheel primitive are exercised, not just boxes.
-    textures_.bind(TextureId::RobotTire);
-    glPushMatrix();
-    glTranslatef(cfg::kTextureTestWheelPosition[0] + 0.5f * cfg::kTextureTestWheelWidth,
-                 cfg::kTextureTestWheelPosition[1],
-                 cfg::kTextureTestWheelPosition[2]);
-    glRotatef(90.0f, 0.0f, 0.0f, 1.0f);
-    drawTexturedCylinder({0.0f, 0.0f, 0.0f},
-                         cfg::kTextureTestWheelRadius,
-                         cfg::kTextureTestWheelWidth,
-                         cfg::kTextureTestWheelSegments,
-                         cfg::kWheelMetersPerRepeat);
-    glPopMatrix();
-
-    textures_.unbind();
-}
-
 void App::renderDebugOverlay() const {
     if (!debugOverlay_) {
         return;
     }
 
-    const float halfWidth = 0.5f * static_cast<float>(cfg::kGridWidth) * cfg::kCellSize;
-    const float halfHeight = 0.5f * static_cast<float>(cfg::kGridHeight) * cfg::kCellSize;
+    const float gridWidth = static_cast<float>(cfg::kGridWidth) * cfg::kCellSize;
+    const float gridDepth = static_cast<float>(cfg::kGridHeight) * cfg::kCellSize;
 
     glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
 
     glLineWidth(cfg::kDebugGridLineWidth);
     glColor3fv(cfg::kDebugGridColor);
     glBegin(GL_LINES);
     for (int i = 0; i <= cfg::kGridWidth; ++i) {
-        const float x = -halfWidth + static_cast<float>(i) * cfg::kCellSize;
-        glVertex3f(x, cfg::kDebugGridY, -halfHeight);
-        glVertex3f(x, cfg::kDebugGridY, halfHeight);
+        const float x = static_cast<float>(i) * cfg::kCellSize;
+        glVertex3f(x, cfg::kDebugGridY, 0.0f);
+        glVertex3f(x, cfg::kDebugGridY, gridDepth);
     }
     for (int j = 0; j <= cfg::kGridHeight; ++j) {
-        const float z = -halfHeight + static_cast<float>(j) * cfg::kCellSize;
-        glVertex3f(-halfWidth, cfg::kDebugGridY, z);
-        glVertex3f(halfWidth, cfg::kDebugGridY, z);
+        const float z = static_cast<float>(j) * cfg::kCellSize;
+        glVertex3f(0.0f, cfg::kDebugGridY, z);
+        glVertex3f(gridWidth, cfg::kDebugGridY, z);
     }
     glEnd();
 
-    // World axes: X red, Y green, Z blue.
+    // World axes at the warehouse origin: X red, Y green, Z blue.
     glLineWidth(cfg::kDebugAxisLineWidth);
     glBegin(GL_LINES);
     glColor3fv(cfg::kDebugAxisXColor);

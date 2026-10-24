@@ -37,8 +37,8 @@ struct TextureEntry {
     const char* filename;
 };
 
-// Read-only access to the manifest for the texture test scene and future
-// loaders. The returned array has textureManifestSize() entries.
+// Read-only access to the manifest for logging, debugging and future loaders.
+// The returned array has textureManifestSize() entries.
 const TextureEntry* textureManifestData();
 std::size_t textureManifestSize();
 

@@ -43,7 +43,9 @@ add_executable(warehouse_twin
     src/input.cpp
     src/render/camera.cpp
     src/render/draw_utils.cpp
+    src/render/environment.cpp
     src/render/textures.cpp
+    src/sim/grid.cpp
 )
 
 target_include_directories(warehouse_twin PRIVATE
@@ -99,4 +101,20 @@ if(WAREHOUSE_BUILD_TESTS)
     endif()
 
     add_test(NAME fixed_timestep COMMAND fixed_timestep_test)
+
+    add_executable(grid_test
+        tests/test_grid.cpp
+        src/sim/grid.cpp
+    )
+    target_include_directories(grid_test PRIVATE src)
+    set_target_properties(grid_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(MSVC)
+        target_compile_options(grid_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(grid_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME grid COMMAND grid_test)
 endif()
