@@ -44,6 +44,7 @@ add_executable(warehouse_twin
     src/render/camera.cpp
     src/render/draw_utils.cpp
     src/render/environment.cpp
+    src/render/robot_model.cpp
     src/render/textures.cpp
     src/sim/grid.cpp
 )

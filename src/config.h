@@ -181,6 +181,94 @@ inline constexpr float kLightStripWidth = 0.35f;
 inline constexpr float kLightStripColor[3] = {1.0f, 0.96f, 0.82f};
 
 // ---------------------------------------------------------------------------
+// Shuttle robot (Phase 4)
+// ---------------------------------------------------------------------------
+// The body follows build-plan section 3: 0.9 x 0.35 x 0.9 m. Robot geometry is
+// modelled in local space with +Z forward and +Y up. The renderer clamps the
+// platform to the lift range but never writes back to the Robot state.
+inline constexpr float kRobotBodyWidth = 0.90f;
+inline constexpr float kRobotBodyHeight = 0.35f;
+inline constexpr float kRobotBodyDepth = 0.90f;
+inline constexpr float kRobotBodyBottomY = 0.18f;
+
+inline constexpr float kRobotDeckWidth = 0.78f;
+inline constexpr float kRobotDeckHeight = 0.10f;
+inline constexpr float kRobotDeckDepth = 0.78f;
+inline constexpr float kRobotDeckTopY =
+    kRobotBodyBottomY + kRobotBodyHeight + kRobotDeckHeight;  // 0.63 m
+
+inline constexpr float kRobotWheelRadius = 0.13f;
+inline constexpr float kRobotWheelWidth = 0.09f;
+inline constexpr float kRobotWheelX = 0.44f;
+inline constexpr float kRobotWheelZ = 0.30f;
+inline constexpr int   kRobotWheelSegments = 20;
+inline constexpr float kRobotWheelHubRadius = 0.045f;
+inline constexpr float kRobotWheelHubWidth = 0.02f;
+
+inline constexpr float kRobotSteelMetersPerRepeat = 0.60f;
+inline constexpr float kRobotSteelColor[3] = {0.38f, 0.41f, 0.45f};
+inline constexpr float kRobotDarkSteelColor[3] = {0.16f, 0.18f, 0.20f};
+inline constexpr float kRobotHubColor[3] = {0.22f, 0.24f, 0.27f};
+
+inline constexpr float kRobotPlatformWidth = 0.98f;
+inline constexpr float kRobotPlatformDepth = 0.88f;
+inline constexpr float kRobotPlatformThickness = 0.06f;
+inline constexpr float kRobotLiftMin = 0.80f;   // retracted platform surface
+inline constexpr float kRobotLiftMax = 3.30f;   // top rack level + clearance
+inline constexpr float kRobotLiftSpeed = 1.5f;  // m/s, used by Phase 6
+
+inline constexpr float kRobotScissorX = 0.31f;
+inline constexpr float kRobotScissorBaseZ = 0.32f;
+inline constexpr float kRobotScissorPlatformZ = 0.32f;
+inline constexpr float kRobotScissorArmThickness = 0.06f;
+inline constexpr float kRobotScissorBaseY = kRobotDeckTopY + 0.01f;
+
+inline constexpr float kRobotMastWidth = 0.10f;
+inline constexpr float kRobotMastDepth = 0.10f;
+inline constexpr float kRobotMastZ = -0.32f;
+inline constexpr float kRobotMastSleeveSize = 0.16f;
+inline constexpr float kRobotMastSleeveHeight = 0.10f;
+
+inline constexpr float kRobotPlatformRailHeight = 0.08f;
+inline constexpr float kRobotPlatformRailThickness = 0.03f;
+inline constexpr float kRobotForkWidth = 0.08f;
+inline constexpr float kRobotForkHeight = 0.05f;
+inline constexpr float kRobotForkLength = 0.52f;
+inline constexpr float kRobotForkX = 0.26f;
+inline constexpr float kRobotForkYOffset = 0.01f;
+inline constexpr float kRobotCarriedBoxYOffset = 0.005f;
+inline constexpr float kRobotCarriedBoxZ = 0.05f;
+
+inline constexpr float kRobotWarningWidth = 0.32f;
+inline constexpr float kRobotWarningHeight = 0.24f;
+inline constexpr float kRobotWarningYOffset = 0.04f;
+inline constexpr float kRobotDecalOffset = 0.002f;
+
+inline constexpr float kRobotBeaconBaseSize = 0.20f;
+inline constexpr float kRobotBeaconBaseHeight = 0.07f;
+inline constexpr float kRobotBeaconRadius = 0.10f;
+inline constexpr float kRobotBeaconDomeHeight = 0.10f;
+inline constexpr float kRobotBeaconZ = -0.30f;
+inline constexpr int   kRobotBeaconRings = 4;
+inline constexpr int   kRobotBeaconSegments = 16;
+inline constexpr float kRobotBeaconColor[3] = {1.0f, 0.52f, 0.06f};
+inline constexpr float kRobotBeaconVaneColor[3] = {1.0f, 0.85f, 0.35f};
+inline constexpr float kRobotBeaconVaneLength = 0.16f;
+inline constexpr float kRobotBeaconVaneWidth = 0.05f;
+inline constexpr float kRobotBeaconVaneHeight = 0.05f;
+inline constexpr float kRobotBeaconVaneOffset = 0.09f;
+
+// Phase 4 test scene: one robot patrols a circle in the open staging area so
+// the hierarchy, wheel spin and lift can be inspected without the Phase 6 FSM.
+inline constexpr float kRobotDemoCenterX = 27.75f;
+inline constexpr float kRobotDemoCenterZ = 12.75f;
+inline constexpr float kRobotDemoRadius = 2.80f;
+inline constexpr float kRobotDemoAngularSpeed = 0.22f;  // rad/s
+inline constexpr float kRobotDemoLiftPeriod = 14.0f;    // seconds per cycle
+inline constexpr float kRobotDemoBeaconSpeed = 3.2f;    // rad/s
+inline constexpr float kRobotDemoStartBattery = 0.87f;
+
+// ---------------------------------------------------------------------------
 // Debug overlay (Phase 1)
 // ---------------------------------------------------------------------------
 inline constexpr float kDebugGridY = 0.030f;

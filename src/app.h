@@ -13,9 +13,11 @@
 #include "render/textures.h"
 #include "sim/fixed_timestep.h"
 #include "sim/grid.h"
+#include "sim/robot.h"
 
 struct SimState {
     double timeSeconds = 0.0;
+    Robot demoRobot;  // Phase 4 model test scene; Phase 6 replaces this with a fleet.
 };
 
 class App {
@@ -53,7 +55,9 @@ public:
 
 private:
     void setupGL();
+    void initializeDemoRobot();
     void updateSimulation(double dt);
+    void updateDemoRobot();
     void updateWindowTitle();
     void renderDebugOverlay() const;
     void setCameraMode(CameraMode mode);

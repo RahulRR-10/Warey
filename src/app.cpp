@@ -1,14 +1,17 @@
 ﻿// app.cpp
-// Phase 3 implementation: fixed-timestep loop plus the static warehouse
-// environment, inventory, animated conveyor belts and alpha floor decals.
+// Application loop plus the Phase 3 warehouse and the Phase 4 hierarchical
+// shuttle robot test scene.
 #include "app.h"
 
 #include <GL/freeglut.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
+
+#include "render/robot_model.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -75,6 +78,7 @@ void App::onInit() {
 
     grid_.generate();
     environment_.build(grid_, textures_);
+    initializeDemoRobot();
 
     const GLubyte* version = glGetString(GL_VERSION);
     const GLubyte* renderer = glGetString(GL_RENDERER);
@@ -200,6 +204,50 @@ void App::onIdle() {
 
 void App::updateSimulation(double dt) {
     sim_.timeSeconds += dt;
+    updateDemoRobot();
+}
+
+void App::initializeDemoRobot() {
+    Robot& robot = sim_.demoRobot;
+    robot.id = 1;
+    robot.battery = cfg::kRobotDemoStartBattery;
+    robot.state = RobotState::Idle;
+    robot.taskId = -1;
+    robot.carrying = true;
+    robot.carriedVariant = 0;
+    updateDemoRobot();
+
+    std::printf("[robot] Phase 4 demo: shuttle #%d patrols the open staging area; "
+                "lift %.2f-%.2f m, wheel radius %.2f m\n",
+                robot.id, cfg::kRobotLiftMin, cfg::kRobotLiftMax,
+                cfg::kRobotWheelRadius);
+    std::fflush(stdout);
+}
+
+void App::updateDemoRobot() {
+    // A circular patrol keeps the wheels rolling without slipping: wheelAngle
+    // is the travelled distance divided by the wheel radius. The lift cycles
+    // through its full range so the scissor arms and level platform are easy to
+    // inspect. Phase 6 replaces this scripted motion with the robot FSM.
+    const float time = static_cast<float>(sim_.timeSeconds);
+    const float orbit = time * cfg::kRobotDemoAngularSpeed;
+
+    Robot& robot = sim_.demoRobot;
+    robot.pos.x = cfg::kRobotDemoCenterX + cfg::kRobotDemoRadius * std::cos(orbit);
+    robot.pos.y = 0.0f;
+    robot.pos.z = cfg::kRobotDemoCenterZ + cfg::kRobotDemoRadius * std::sin(orbit);
+
+    // Local +Z is forward, so a counter-clockwise XZ circle has heading -orbit.
+    robot.heading = std::fmod(-orbit, 2.0f * kPi);
+    robot.targetHeading = robot.heading;
+    robot.speed = cfg::kRobotDemoRadius * cfg::kRobotDemoAngularSpeed;
+    robot.wheelAngle = (cfg::kRobotDemoRadius * orbit) / cfg::kRobotWheelRadius;
+
+    const float liftPhase = std::fmod(time, cfg::kRobotDemoLiftPeriod) /
+                            cfg::kRobotDemoLiftPeriod;
+    const float liftWave = 0.5f * (1.0f - std::cos(liftPhase * 2.0f * kPi));
+    robot.liftHeight = lerpf(cfg::kRobotLiftMin, cfg::kRobotLiftMax, liftWave);
+    robot.beaconAngle = std::fmod(time * cfg::kRobotDemoBeaconSpeed, 2.0f * kPi);
 }
 
 void App::onDisplay() {
@@ -215,6 +263,7 @@ void App::onDisplay() {
     environment_.renderInventory(grid_, textures_);
     environment_.renderAnimated(textures_, sim_.timeSeconds);
     environment_.renderDecals(grid_, textures_);
+    drawRobot(sim_.demoRobot, textures_);
     renderDebugOverlay();
 
     glutSwapBuffers();

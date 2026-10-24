@@ -424,3 +424,114 @@ Observed startup excerpt:
 - Free-fly has no collision with racks/walls; camera collision is a later phase.
 - The `grid_test` count assertions are intentionally tied to the current map;
   update them when the map changes.
+
+---
+
+## Phase 4 — Hierarchical shuttle robot  [MVP]
+
+**Status: complete** (2026-10-24)
+
+### What was built
+
+- Shared `Robot` state (`src/sim/robot.h`) with id, world pose/heading, speed,
+  lift height, wheel/beacon angles, battery, FSM state, task id, carrying flag,
+  carton variant and the path fields reserved for Phases 5/6.
+- `drawRobot(const Robot&, const TextureManager&)` in
+  `src/render/robot_model.cpp/h`. The renderer is a pure read of state and never
+  writes to the robot.
+- Hierarchical model with explicit `glPushMatrix`/`glPopMatrix` transforms:
+  - Painted chassis with panel-line livery, steel equipment deck, dark bumpers
+    and side skirts.
+  - Four wheels on the X axles. The tyre texture is rotated by `wheelAngle`;
+    each wheel has a steel hub cap.
+  - Telescoping central mast, a fixed base sleeve, and two cross arms per side.
+    The arm endpoints are derived from `liftHeight`, so the X closes at rest and
+    opens as the platform rises.
+  - Level platform with low guard rails and two forward forks. The platform is
+    always horizontal because all of its geometry uses one `platformY`.
+  - Amber beacon base and low-poly emissive dome on the platform, plus a small
+    rotating vane so `beaconAngle` is visible.
+  - Carried carton drawn on the platform when `carrying` is true, using the
+    matching box variant texture.
+  - Alpha-blended `robot_warning` decals on the front and rear chassis panels.
+- Phase 4 test scene: one demo robot patrols a slow circle in the open staging
+  area beside the delivery bay. The circle travel sets
+  `wheelAngle = distance / wheelRadius` (no slip), and the lift cycles between
+  its retracted 0.80 m and fully raised 3.30 m positions. The beacon rotates
+  continuously and the robot carries a carton.
+- All robot dimensions, animation speeds and colours live in `config.h`.
+- `CMakeLists.txt` compiles the new `src/render/robot_model.cpp`; no new
+  textures or third-party dependencies were needed.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Lift from retracted to 3.3 m looks mechanically right | PASS | High/low free-fly captures show the platform at 3.30 m with the two X-shaped arm pairs opened, and at 0.80 m with the arms folded; the platform remains horizontal at both extremes |
+| Wheels spin in proportion to speed with no visible slipping | PASS | Demo robot follows a circle at constant angular speed; `wheelAngle` is computed from arc length divided by the 0.13 m wheel radius, not from an independent timer. Close-up capture shows treaded tyres and hub caps |
+| Robot looks good close up and from overview | PASS | Overview capture shows the robot in the staging area; free-fly capture from ~8 m shows chassis, wheels, mast, scissor arms, platform, forks, warning decal, beacon and carried box |
+| `drawRobot` takes only state and never mutates it | PASS | Signature is `void drawRobot(const Robot&, const TextureManager&)`; it copies clamped platform values into locals and performs only GL calls |
+| Carried box appears only when `carrying` | PASS | Demo sets `carrying = true`; `drawCarriedBox()` early-returns when false |
+| Existing tests still pass | PASS | `ctest --test-dir build -C Release --output-on-failure` -> 2/2 passed |
+| App still runs and exits cleanly | PASS | `warehouse_twin.exe --frames 300` rendered 300 frames and exited with code 0; startup log reports 17/17 textures and the demo robot |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --frames 300
+```
+
+Observed startup excerpt:
+
+```
+[tex] loaded 17/17 textures; 0 fallback(s)
+[grid] access cells: 90/90 rack cells have an adjacent aisle
+[grid] 24x12 cells: 90 rack, 9 bay, 5 charger; 226/360 slots occupied
+[env] static display list + animated belt list compiled
+[robot] Phase 4 demo: shuttle #1 patrols the open staging area; lift 0.80-3.30 m, wheel radius 0.13 m
+[init] OpenGL version : 4.6.0 NVIDIA 617.42
+[init] Renderer       : NVIDIA GeForce GTX 1650 Ti/PCIe/SSE2
+[smoke] rendered 300 frames; exiting
+[app] closed: wall ..., sim ..., 54 ticks, 300 frames
+```
+
+### Design decisions
+
+- **State and drawing are separate.** `Robot` lives in `sim/robot.h` and the
+  Phase 4 renderer only reads it. Phase 6 can add motion/FSM code without
+  duplicating the pose or lift state, and the same struct is ready for a fleet.
+- **Lift height means platform surface height.** The state value is clamped to
+  0.80 m (retracted, just above the equipment deck) and 3.30 m (top working
+  height). The scissor endpoints are computed directly from that value, so the
+  platform cannot tilt independently of the arms.
+- **One full livery per chassis face.** `robot_body` is a painted panel with
+  panel lines, a unit number and a hazard stripe. A local `drawUnitBox()` maps
+  it once per face; physical-size tiling would otherwise show only a strip of
+  the texture on the 0.35 m-high chassis.
+- **Scissor arms as endpoint-driven beams.** Each side has two beams from base
+  pivots to the opposite platform pivots. The beam helper rotates a box around
+  X, which is enough because both arms lie in a YZ plane at fixed X. This gives
+  a readable X mechanism without a full linkage solver.
+- **Circular demo instead of scripted lift-only animation.** The circle makes
+  the rolling constraint visible (`arc length / radius`) and avoids the
+  instant 180-degree turns a back-and-forth demo would need. It is explicitly a
+  Phase 4 test scene and is replaced by the Phase 6 state machine.
+- **Reuse the Phase 2 texture manifest.** `robot_body`, `robot_tire` and
+  `robot_warning` were already generated placeholders; no new asset or licence
+  was introduced.
+- **Beacon vane.** A rotationally symmetric dome would hide `beaconAngle`, so a
+  small emissive vane rotates around the dome. Phase 9/14 can replace/augment it
+  with a real light and additive glow billboard.
+
+### Known issues / deferred
+
+- The Phase 4 demo robot is scripted, not task-driven; Phase 6 adds acceleration,
+  heading interpolation, the FSM and collision-aware paths.
+- The robot has no shadows, headlights, beacon glow billboard or collision with
+  racks yet. These arrive with Phases 9, 10 and 14.
+- Placeholder textures are still used for the chassis, tyres and warning decal.
+- The demo robot is drawn per frame as individual primitives; Phase 15 can move
+  repeated robot parts to vertex arrays if the fleet grows.

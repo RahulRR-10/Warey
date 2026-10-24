@@ -20,8 +20,10 @@ is not compiled yet; it is wired in during Phase 11 (audio).
 The Phase 2/3 textures in `assets/textures/` are generated placeholders created
 by `tools/generate_placeholder_textures.ps1`. `floor_lane.png` and
 `floor_grime.png` are transparent alpha decals used by the Phase 3 floor;
-`floor_hazard.png` remains an opaque hazard stripe texture. All placeholder art
-is original project work released as CC0-1.0/public domain. See
+`floor_hazard.png` remains an opaque hazard stripe texture. The Phase 4 robot
+reuses the existing `robot_body`, `robot_tire` and `robot_warning` placeholders;
+no new art files were added. All placeholder art is original project work
+released as CC0-1.0/public domain. See
 `assets/textures/README.md` for the manifest, sizes and regeneration command.
 Final CC0 art sources will be listed here when they replace the placeholders.
 

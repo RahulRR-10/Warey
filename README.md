@@ -6,10 +6,12 @@ dashboard, minimap, cameras, positional audio and failure injection.
 
 The full phased development plan is in [`build-plan.md`](build-plan.md).
 
-**Current status: Phase 3 complete** — project skeleton, fixed-timestep loop,
-overview/free-fly cameras, reusable texture pipeline, and the static warehouse
+**Current status: Phase 4 complete** — project skeleton, fixed-timestep loop,
+overview/free-fly cameras, reusable texture pipeline, the static warehouse
 environment (floor, walls, ceiling, racks, inventory, delivery bay, animated
-conveyors, chargers and decals). The robot model arrives in Phase 4.
+conveyors, chargers and decals), and the hierarchical shuttle robot with a
+scissor lift, spinning wheels, forks, rotating beacon and carried carton.
+Pathfinding arrives in Phase 5.
 
 ## Requirements
 
@@ -50,7 +52,7 @@ cmake --build build -j
 ./build/bin/warehouse_twin
 ```
 
-## Controls (Phase 3)
+## Controls (Phase 4)
 
 | Input | Action |
 |---|---|
@@ -68,7 +70,12 @@ The overview camera targets the centre of the 36 x 18 m warehouse. The `D`
 debug grid is aligned to warehouse cells (24 x 12 cells, 1.5 m each). More
 camera modes arrive in Phase 10.
 
-## Warehouse scene (Phase 3)
+The Phase 4 demo robot patrols the open staging area automatically. It drives a
+slow circle so the wheels roll in proportion to travel, and its platform cycles
+between the retracted and fully raised positions. No additional controls are
+needed to watch the model.
+
+## Warehouse scene (Phase 4)
 
 The current scene is the static warehouse from build-plan section 5:
 
@@ -84,6 +91,11 @@ The current scene is the static warehouse from build-plan section 5:
 - Three conveyor segments in the delivery bay with an animated belt texture
   (texture-matrix translation), four wooden pallets and five charging pedestals
   with green status panels.
+- One hierarchical shuttle robot in the open staging area: painted chassis,
+  four textured wheels with hub caps, telescoping mast, two scissor arms per
+  side, level platform with rails and forks, rotating amber beacon and a
+  carried carton. The platform cycles from 0.80 m to 3.30 m and the wheels spin
+  from the circle's travelled distance.
 
 Static geometry is compiled into display lists. Inventory boxes are drawn
 separately because occupancy will change in later phases. All 17 textures load
@@ -115,9 +127,9 @@ ctest --test-dir build -C Release --output-on-failure
 The Phase 0 test checks that the fixed-timestep clock produces the same
 simulation duration at 30, 60 and 144 FPS. The Phase 3 `grid` test checks map
 counts, rack access cells, deterministic inventory bounds, carton variants and
-slot-centre heights. The texture loader is validated by the startup log
-(`loaded 17/17 textures`) and by the `--frames` smoke test; it needs a GL
-context, so it is not part of the headless CTest suite.
+slot-centre heights. The texture loader and Phase 4 robot model are validated
+by the startup log (`loaded 17/17 textures`) and by the `--frames` smoke test;
+they need a GL context, so they are not part of the headless CTest suite.
 
 ## Project layout
 
@@ -138,10 +150,12 @@ src/
   input.cpp / input.h  # keyboard/mouse state and per-frame deltas
   render/camera.cpp/h  # camera base, orbit, free-fly, camera selection
   render/environment.cpp/h # warehouse display lists, inventory, belts, decals
+  render/robot_model.cpp/h # hierarchical shuttle robot renderer
   render/textures.cpp/h # manifest, stb_image loading, mipmaps, fallback
   render/draw_utils.cpp/h # textured quad/box/cylinder primitives
   sim/fixed_timestep.h # frame-rate-independent simulation clock
   sim/grid.cpp/h       # map parsing, access cells, deterministic inventory
+  sim/robot.h          # shared robot pose, lift, wheel, beacon and task state
 tests/
   test_fixed_timestep.cpp
   test_grid.cpp
