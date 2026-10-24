@@ -27,33 +27,54 @@ inline constexpr double kMaxFrameDelta         = 0.1;        // clamp a stalled 
 inline constexpr int    kMaxSimStepsPerFrame   = 8;          // spiral-of-death guard
 
 // ---------------------------------------------------------------------------
-// Phase 0 test scene (rotating cube)
+// Test-scene lighting (temporary until Phase 9's LightManager)
 // ---------------------------------------------------------------------------
-inline constexpr float kCubeSize                 = 1.1f;   // metres
-inline constexpr float kCubeRotationDegPerSec    = 35.0f;
-
 inline constexpr float kClearColor[4] = {0.055f, 0.065f, 0.085f, 1.0f};
 inline constexpr float kAmbientLight[4] = {0.20f, 0.21f, 0.24f, 1.0f};
 
-// Directional key light for the test cube only. w = 0 means "infinitely far".
-// The vector points from the scene towards the light.
+// Directional key light. w = 0 means "infinitely far"; the vector points from
+// the scene towards the light.
 inline constexpr float kKeyLightPosition[4] = {0.45f, 1.0f, 0.65f, 0.0f};
 inline constexpr float kKeyLightDiffuse[4]  = {1.00f, 0.97f, 0.92f, 1.0f};
 
-// One colour per cube face: +X, -X, +Y, -Y, +Z, -Z.
-inline constexpr float kCubeFaceColors[6][3] = {
-    {0.91f, 0.45f, 0.16f},  // +X orange
-    {0.20f, 0.53f, 0.78f},  // -X blue
-    {0.94f, 0.79f, 0.34f},  // +Y yellow
-    {0.35f, 0.63f, 0.38f},  // -Y green
-    {0.82f, 0.30f, 0.34f},  // +Z red
-    {0.48f, 0.38f, 0.68f},  // -Z violet
-};
+// Separate-specular material. Textures are modulated by diffuse lighting and
+// the highlight is added afterwards (GL_SEPARATE_SPECULAR_COLOR).
+inline constexpr float kMaterialSpecular[4] = {0.18f, 0.18f, 0.18f, 1.0f};
+inline constexpr float kMaterialShininess = 24.0f;
+
+// ---------------------------------------------------------------------------
+// Textures and the Phase 2 test scene
+// ---------------------------------------------------------------------------
+inline constexpr const char* kTextureDir = "assets/textures";
+
+// Physical texel density: one texture repeat per N metres.
+inline constexpr float kFloorMetersPerRepeat = 3.0f;
+inline constexpr float kPropMetersPerRepeat = 1.0f;
+inline constexpr float kWheelMetersPerRepeat = 0.8f;
+
+// Test floor: 24 x 12 m, tessellated once per metre for per-vertex lighting.
+inline constexpr float kTextureTestFloorWidth = 24.0f;
+inline constexpr float kTextureTestFloorDepth = 12.0f;
+inline constexpr int   kTextureTestFloorSubdivX = 24;
+inline constexpr int   kTextureTestFloorSubdivZ = 12;
+
+// One box per non-wheel texture in a 4 x 4 grid.
+inline constexpr int   kTextureTestColumns = 4;
+inline constexpr int   kTextureTestRows = 4;
+inline constexpr float kTextureTestSpacing = 2.2f;
+inline constexpr float kTextureTestBoxSize = 1.2f;
+inline constexpr float kTextureTestBoxY = 0.6f;
+
+// The tyre texture is demonstrated on a horizontal cylinder (a wheel).
+inline constexpr float kTextureTestWheelPosition[3] = {5.2f, 0.45f, 4.2f};
+inline constexpr float kTextureTestWheelRadius = 0.45f;
+inline constexpr float kTextureTestWheelWidth = 0.9f;
+inline constexpr int   kTextureTestWheelSegments = 24;
 
 // ---------------------------------------------------------------------------
 // World / debug grid (Phase 1)
 // The real warehouse grid arrives in Phase 3. For now the debug grid is
-// centred on the origin so the test cube sits in the middle of it.
+// centred on the origin so the texture test scene sits in the middle of it.
 // ---------------------------------------------------------------------------
 inline constexpr float kCellSize = 1.5f;   // metres per cell
 inline constexpr int   kGridWidth = 24;    // cells along X
@@ -76,12 +97,12 @@ inline constexpr float kCameraFovYDeg = 60.0f;
 inline constexpr float kCameraNearPlane = 0.1f;
 inline constexpr float kCameraFarPlane = 300.0f;
 
-// Overview orbit camera. The target is the centre of the debug world; Phase 3
-// will point this at the real warehouse centre.
-inline constexpr float kOverviewTarget[3] = {0.0f, 0.55f, 0.0f};
+// Overview orbit camera. The target is the centre of the Phase 2 test scene;
+// Phase 3 will point this at the real warehouse centre.
+inline constexpr float kOverviewTarget[3] = {0.0f, 0.70f, 0.0f};
 inline constexpr float kOverviewStartYawDeg = 35.0f;
 inline constexpr float kOverviewStartPitchDeg = 28.0f;
-inline constexpr float kOverviewStartDistance = 9.0f;
+inline constexpr float kOverviewStartDistance = 12.0f;
 inline constexpr float kOverviewMinDistance = 3.0f;
 inline constexpr float kOverviewMaxDistance = 60.0f;
 inline constexpr float kOverviewMinPitchDeg = 5.0f;   // keeps the eye above the floor

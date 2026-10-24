@@ -42,6 +42,8 @@ add_executable(warehouse_twin
     src/app.cpp
     src/input.cpp
     src/render/camera.cpp
+    src/render/draw_utils.cpp
+    src/render/textures.cpp
 )
 
 target_include_directories(warehouse_twin PRIVATE
@@ -59,6 +61,7 @@ target_include_directories(warehouse_twin SYSTEM PRIVATE
 target_link_libraries(warehouse_twin PRIVATE
     freeglut_static
     OpenGL::GL
+    OpenGL::GLU
 )
 
 set_target_properties(warehouse_twin PROPERTIES

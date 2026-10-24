@@ -9,11 +9,11 @@
 #include "config.h"
 #include "input.h"
 #include "render/camera.h"
+#include "render/textures.h"
 #include "sim/fixed_timestep.h"
 
 struct SimState {
     double timeSeconds = 0.0;
-    float cubeAngleDeg = 0.0f;
 };
 
 class App {
@@ -54,6 +54,7 @@ private:
     void updateSimulation(double dt);
     void updateWindowTitle();
     void renderDebugOverlay() const;
+    void renderTextureTestScene() const;
     void setCameraMode(CameraMode mode);
 
     static double nowSeconds();
@@ -62,6 +63,7 @@ private:
     SimState sim_;
     InputState input_;
     CameraController camera_;
+    TextureManager textures_;
     bool debugOverlay_ = false;
 
     int viewportWidth_ = cfg::kWindowWidth;

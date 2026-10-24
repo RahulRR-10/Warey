@@ -1,13 +1,13 @@
-// app.cpp
-// Phase 0 implementation: window state, fixed-timestep loop and a rotating
-// test cube. No warehouse simulation exists yet.
+﻿// app.cpp
+// Phase 2 implementation: texture test scene on the fixed-timestep loop.
+// The warehouse simulation itself arrives in later phases.
 #include "app.h"
 
 #include <GL/freeglut.h>
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
+#include <cstddef>
 #include <cstdio>
 
 #ifdef _WIN32
@@ -15,10 +15,11 @@
 #endif
 
 #include "math_utils.h"
+#include "render/draw_utils.h"
 
-// Windows' <GL/gl.h> only declares OpenGL 1.1 constants. These two are core
-// OpenGL 1.3 (multisampling), so define them locally instead of adding GLEW
-// just for constants.
+// Windows' <GL/gl.h> only declares OpenGL 1.1 constants. These are core
+// OpenGL 1.2/1.3, so define them locally instead of adding GLEW just for
+// constants.
 #ifndef GL_MULTISAMPLE
 #define GL_MULTISAMPLE 0x809D
 #endif
@@ -27,6 +28,12 @@
 #endif
 #ifndef GL_SAMPLE_BUFFERS
 #define GL_SAMPLE_BUFFERS 0x80A8
+#endif
+#ifndef GL_LIGHT_MODEL_COLOR_CONTROL
+#define GL_LIGHT_MODEL_COLOR_CONTROL 0x81F8
+#endif
+#ifndef GL_SEPARATE_SPECULAR_COLOR
+#define GL_SEPARATE_SPECULAR_COLOR 0x81FA
 #endif
 
 namespace {
@@ -49,43 +56,6 @@ void enableVSync() {
 #endif
 }
 
-// Draws an axis-aligned cube centred on the origin. Winding is CCW when seen
-// from outside so back-face culling works. Normals are per face, which is
-// exactly what a box needs; Phase 2 replaces this with the textured version.
-void drawTestCube(float size) {
-    static const float vertices[6][4][3] = {
-        // +X
-        {{+0.5f, -0.5f, +0.5f}, {+0.5f, -0.5f, -0.5f}, {+0.5f, +0.5f, -0.5f}, {+0.5f, +0.5f, +0.5f}},
-        // -X
-        {{-0.5f, -0.5f, -0.5f}, {-0.5f, -0.5f, +0.5f}, {-0.5f, +0.5f, +0.5f}, {-0.5f, +0.5f, -0.5f}},
-        // +Y
-        {{-0.5f, +0.5f, +0.5f}, {+0.5f, +0.5f, +0.5f}, {+0.5f, +0.5f, -0.5f}, {-0.5f, +0.5f, -0.5f}},
-        // -Y
-        {{-0.5f, -0.5f, -0.5f}, {+0.5f, -0.5f, -0.5f}, {+0.5f, -0.5f, +0.5f}, {-0.5f, -0.5f, +0.5f}},
-        // +Z
-        {{-0.5f, -0.5f, +0.5f}, {+0.5f, -0.5f, +0.5f}, {+0.5f, +0.5f, +0.5f}, {-0.5f, +0.5f, +0.5f}},
-        // -Z
-        {{+0.5f, -0.5f, -0.5f}, {-0.5f, -0.5f, -0.5f}, {-0.5f, +0.5f, -0.5f}, {+0.5f, +0.5f, -0.5f}},
-    };
-    static const float normals[6][3] = {
-        {+1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f},
-        {0.0f, +1.0f, 0.0f}, {0.0f, -1.0f, 0.0f},
-        {0.0f, 0.0f, +1.0f}, {0.0f, 0.0f, -1.0f},
-    };
-
-    glBegin(GL_QUADS);
-    for (int face = 0; face < 6; ++face) {
-        glNormal3fv(normals[face]);
-        glColor3fv(cfg::kCubeFaceColors[face]);
-        for (int vertex = 0; vertex < 4; ++vertex) {
-            glVertex3f(vertices[face][vertex][0] * size,
-                       vertices[face][vertex][1] * size,
-                       vertices[face][vertex][2] * size);
-        }
-    }
-    glEnd();
-}
-
 }  // namespace
 
 App::App()
@@ -104,6 +74,7 @@ void App::onInit() {
     setupGL();
     enableVSync();
     camera_.apply(viewportWidth_, viewportHeight_);
+    const std::size_t loadedTextures = textures_.loadAll(cfg::kTextureDir);
 
     const GLubyte* version = glGetString(GL_VERSION);
     const GLubyte* renderer = glGetString(GL_RENDERER);
@@ -123,7 +94,15 @@ void App::onInit() {
                 cfg::kSimDt, 1.0 / cfg::kSimDt, cfg::kMaxFrameDelta);
     std::printf("[init] Camera         : %s (1 = overview, 4 = free-fly, D = debug grid)\n",
                 camera_.modeName());
+    std::printf("[init] Textures       : %zu/%zu loaded (%zu fallback)\n",
+                loadedTextures, textureManifestSize(), textures_.failedCount());
     std::fflush(stdout);
+
+    if (textures_.failedCount() > 0) {
+        std::fprintf(stderr,
+                     "[warn] %zu texture(s) failed to load; magenta checker fallback is active.\n",
+                     textures_.failedCount());
+    }
 
     if (stencilBits < 1) {
         std::fprintf(stderr, "[warn] No stencil buffer was allocated; planar shadows will not work.\n");
@@ -158,6 +137,16 @@ void App::setupGL() {
     glLightfv(GL_LIGHT0, GL_POSITION, cfg::kKeyLightPosition);
     glLightfv(GL_LIGHT0, GL_DIFFUSE, cfg::kKeyLightDiffuse);
     glLightModelfv(GL_LIGHT_MODEL_AMBIENT, cfg::kAmbientLight);
+
+    // Specular highlights are added after texturing, so the diffuse texture
+    // is not washed out by the highlight (OpenGL 1.2 separate specular).
+    glLightModeli(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
+    glMaterialfv(GL_FRONT, GL_SPECULAR, cfg::kMaterialSpecular);
+    glMaterialf(GL_FRONT, GL_SHININESS, cfg::kMaterialShininess);
+
+    // Textures modulate the lit surface colour. TextureManager::bind() sets
+    // this again per texture, but setting it once makes the default explicit.
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 
     glEnable(GL_COLOR_MATERIAL);
     glColorMaterial(GL_FRONT, GL_AMBIENT_AND_DIFFUSE);
@@ -208,10 +197,6 @@ void App::onIdle() {
 
 void App::updateSimulation(double dt) {
     sim_.timeSeconds += dt;
-    sim_.cubeAngleDeg += static_cast<float>(cfg::kCubeRotationDegPerSec * dt);
-    if (sim_.cubeAngleDeg >= 360.0f) {
-        sim_.cubeAngleDeg = std::fmod(sim_.cubeAngleDeg, 360.0f);
-    }
 }
 
 void App::onDisplay() {
@@ -220,12 +205,7 @@ void App::onDisplay() {
     // Camera::apply() sets viewport, projection and view for this frame.
     camera_.apply(viewportWidth_, viewportHeight_);
     renderDebugOverlay();
-
-    glPushMatrix();
-    glTranslatef(0.0f, cfg::kCubeSize * 0.5f, 0.0f);
-    glRotatef(sim_.cubeAngleDeg, 0.0f, 1.0f, 0.0f);
-    drawTestCube(cfg::kCubeSize);
-    glPopMatrix();
+    renderTextureTestScene();
 
     glutSwapBuffers();
 
@@ -333,6 +313,64 @@ void App::setCameraMode(CameraMode mode) {
     std::printf("[app] camera: %s\n", camera_.modeName());
     std::fflush(stdout);
     updateWindowTitle();
+}
+
+void App::renderTextureTestScene() const {
+    glColor3f(1.0f, 1.0f, 1.0f);
+
+    const float halfWidth = 0.5f * cfg::kTextureTestFloorWidth;
+    const float halfDepth = 0.5f * cfg::kTextureTestFloorDepth;
+    textures_.bind(TextureId::FloorConcrete);
+    drawTexturedQuad(
+        {-halfWidth, 0.0f, -halfDepth},
+        {0.0f, 0.0f, cfg::kTextureTestFloorDepth},
+        {cfg::kTextureTestFloorWidth, 0.0f, 0.0f},
+        cfg::kFloorMetersPerRepeat,
+        cfg::kTextureTestFloorSubdivZ,
+        cfg::kTextureTestFloorSubdivX);
+
+    const TextureEntry* entries = textureManifestData();
+    const std::size_t entryCount = textureManifestSize();
+    const int maxSlots = cfg::kTextureTestColumns * cfg::kTextureTestRows;
+    int slot = 0;
+    for (std::size_t i = 0; i < entryCount && slot < maxSlots; ++i) {
+        if (entries[i].id == TextureId::RobotTire) {
+            continue;
+        }
+
+        const int column = slot % cfg::kTextureTestColumns;
+        const int row = slot / cfg::kTextureTestColumns;
+        const float x = (static_cast<float>(column) -
+                         0.5f * static_cast<float>(cfg::kTextureTestColumns - 1)) *
+                        cfg::kTextureTestSpacing;
+        const float z = (static_cast<float>(row) -
+                         0.5f * static_cast<float>(cfg::kTextureTestRows - 1)) *
+                        cfg::kTextureTestSpacing;
+
+        textures_.bind(entries[i].id);
+        drawTexturedBox({x, cfg::kTextureTestBoxY, z},
+                        {cfg::kTextureTestBoxSize, cfg::kTextureTestBoxSize,
+                         cfg::kTextureTestBoxSize},
+                        cfg::kPropMetersPerRepeat);
+        ++slot;
+    }
+
+    // The tyre texture is shown on a horizontal cylinder so the UVs and
+    // normals of the wheel primitive are exercised, not just boxes.
+    textures_.bind(TextureId::RobotTire);
+    glPushMatrix();
+    glTranslatef(cfg::kTextureTestWheelPosition[0] + 0.5f * cfg::kTextureTestWheelWidth,
+                 cfg::kTextureTestWheelPosition[1],
+                 cfg::kTextureTestWheelPosition[2]);
+    glRotatef(90.0f, 0.0f, 0.0f, 1.0f);
+    drawTexturedCylinder({0.0f, 0.0f, 0.0f},
+                         cfg::kTextureTestWheelRadius,
+                         cfg::kTextureTestWheelWidth,
+                         cfg::kTextureTestWheelSegments,
+                         cfg::kWheelMetersPerRepeat);
+    glPopMatrix();
+
+    textures_.unbind();
 }
 
 void App::renderDebugOverlay() const {

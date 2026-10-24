@@ -6,9 +6,9 @@ dashboard, minimap, cameras, positional audio and failure injection.
 
 The full phased development plan is in [`build-plan.md`](build-plan.md).
 
-**Current status: Phase 1 complete** — project skeleton, fixed-timestep loop,
-overview/free-fly cameras, input handling and a toggleable debug grid. The
-warehouse itself arrives in Phase 3.
+**Current status: Phase 2 complete** — project skeleton, fixed-timestep loop,
+overview/free-fly cameras, input handling, and the reusable texture pipeline
+with a textured test scene. The warehouse itself arrives in Phase 3.
 
 ## Requirements
 
@@ -21,8 +21,11 @@ All third-party code is vendored in `third_party/`, so no package manager or
 network access is needed at build time:
 
 - freeglut 3.8.0 (static library, built from source)
-- `third_party/stb/stb_image.h`
-- `third_party/miniaudio/miniaudio.h`
+- `third_party/stb/stb_image.h` (compiled into the texture loader)
+- `third_party/miniaudio/miniaudio.h` (vendored for Phase 11)
+
+The Phase 2 placeholder textures are generated, not downloaded. They live in
+`assets/textures/` and are documented in `assets/textures/README.md`.
 
 ## Build (Windows, Visual Studio)
 
@@ -37,7 +40,8 @@ cmake --build build --config Release
 ## Build (Linux)
 
 Install the X11/OpenGL development headers required by freeglut first (for
-example `libx11-dev libxi-dev libxrandr-dev libgl1-mesa-dev`), then:
+example `libx11-dev libxi-dev libxrandr-dev libgl1-mesa-dev libglu1-mesa-dev`),
+then:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -45,7 +49,7 @@ cmake --build build -j
 ./build/bin/warehouse_twin
 ```
 
-## Controls (Phase 1)
+## Controls (Phase 2)
 
 | Input | Action |
 |---|---|
@@ -59,9 +63,22 @@ cmake --build build -j
 | `D` | Toggle debug grid and world axes |
 | `ESC` | Quit cleanly |
 
-The overview camera targets the centre of the debug world at the origin. Phase 3
-replaces the debug grid with the real warehouse and keeps the same camera
+The overview camera targets the centre of the Phase 2 test scene at the origin.
+Phase 3 replaces the test scene with the real warehouse and keeps the same camera
 interface. More camera modes arrive in Phase 10.
+
+## Texture test scene (Phase 2)
+
+The current scene is a 24 x 12 m textured floor, one textured box per manifest
+texture in a 4 x 4 grid, and a tyre-textured cylinder demonstrating the wheel
+primitive. All 17 textures load from `assets/textures/`; a missing file logs a
+warning and renders a magenta checker fallback instead of crashing. Mipmaps and
+8x anisotropic filtering are enabled when the driver exposes
+`GL_EXT_texture_filter_anisotropic`.
+
+Run from the repository root so `assets/textures/` resolves directly. The loader
+also searches parent directories, so running the executable from
+`build/bin/Release` works too.
 
 ## Smoke test
 
@@ -81,7 +98,9 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 The Phase 0 test checks that the fixed-timestep clock produces the same
-simulation duration at 30, 60 and 144 FPS.
+simulation duration at 30, 60 and 144 FPS. The Phase 2 texture loader is
+validated by the startup log (`loaded 17/17 textures`) and by the `--frames`
+smoke test; it needs a GL context, so it is not part of the headless CTest suite.
 
 ## Project layout
 
@@ -89,10 +108,11 @@ simulation duration at 30, 60 and 144 FPS.
 CMakeLists.txt
 build-plan.md
 PROGRESS.md            # phase status, decisions, known issues
-CREDITS.md             # third-party licences and (later) asset sources
-assets/textures/       # populated in Phase 2
+CREDITS.md             # third-party licences and asset sources
+assets/textures/       # 17 generated Phase 2 placeholders + manifest notes
 assets/sounds/         # populated in Phase 11
 third_party/           # freeglut source, stb/, miniaudio/
+tools/                 # placeholder texture generator
 src/
   main.cpp             # GLUT setup and callbacks only
   config.h             # every tunable constant
@@ -100,6 +120,8 @@ src/
   app.cpp / app.h      # application state, update + render orchestration
   input.cpp / input.h  # keyboard/mouse state and per-frame deltas
   render/camera.cpp/h  # camera base, orbit, free-fly, camera selection
+  render/textures.cpp/h # manifest, stb_image loading, mipmaps, fallback
+  render/draw_utils.cpp/h # textured quad/box/cylinder primitives
   sim/fixed_timestep.h # frame-rate-independent simulation clock
 tests/
   test_fixed_timestep.cpp
