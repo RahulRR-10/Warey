@@ -235,6 +235,16 @@ void App::onDisplay() {
 
     glutSwapBuffers();
 
+    // The first present can stall the driver for a few hundred ms. Do not
+    // charge that to the simulation; restart the frame timer after warm-up.
+    if (firstDisplay_) {
+        firstDisplay_ = false;
+        const double warmupEnd = nowSeconds();
+        lastFrameTime_ = warmupEnd;
+        fpsWindowStart_ = warmupEnd;
+        fpsFrames_ = 0;
+    }
+
     ++framesRendered_;
     ++fpsFrames_;
     const double now = nowSeconds();

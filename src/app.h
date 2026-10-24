@@ -63,5 +63,6 @@ private:
     int frameLimit_ = 0;
 
     bool firstIdle_ = true;
+    bool firstDisplay_ = true;
     bool exitRequested_ = false;
 };

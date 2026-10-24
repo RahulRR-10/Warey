@@ -61,9 +61,9 @@ A Debug build and its tests were also built and passed.
 
 ### Design decisions
 
-- **Project root:** the repository is the `warehouse` folder itself (not an
-  extra `warehouse_twin/` subfolder) because this is already the project
-  workspace. The CMake project/target is named `warehouse_twin`.
+- **Project root:** the repository is the `Warey` folder itself (not an extra
+  `warehouse_twin/` subfolder) because this is already the project workspace.
+  The CMake project/target is named `warehouse_twin`.
 - **Vendored freeglut:** no GLUT is installed on the target machine, so the
   official 3.8.0 source archive is included and built as a static library.
   `CMAKE_POLICY_VERSION_MINIMUM=3.5` adapts its old CMake minimum for CMake 4.
@@ -92,10 +92,10 @@ A Debug build and its tests were also built and passed.
 ### Known issues
 
 - The very first presented frame can block for a few hundred milliseconds while
-  the driver warms up. The 0.1 s frame clamp intentionally discards that stall,
-  so a short smoke run reports slightly less simulated than wall time (for
-  example 0.80 s sim after 1.05 s wall). Steady-state simulation tracks real
-  time; the unit test verifies this.
+  the driver warms up. The frame timer is restarted after that first present, so
+  the stall is not charged to simulation time; the 0.1 s frame clamp still
+  protects against later stalls. Steady-state simulation tracks real time and
+  the unit test verifies frame-rate independence.
 - VSync is requested through `wglSwapIntervalEXT`, but on this machine the
   driver reports success while still presenting uncapped (300+ FPS). This only
   affects CPU usage/tearing, not simulation correctness. It is left enabled
