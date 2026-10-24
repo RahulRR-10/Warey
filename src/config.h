@@ -258,6 +258,38 @@ inline constexpr float kRobotBeaconVaneWidth = 0.05f;
 inline constexpr float kRobotBeaconVaneHeight = 0.05f;
 inline constexpr float kRobotBeaconVaneOffset = 0.09f;
 
+// ---------------------------------------------------------------------------
+// Robot motion and task scene (Phase 6)
+// ---------------------------------------------------------------------------
+inline constexpr float kRobotMaxSpeed = 2.0f;          // m/s
+inline constexpr float kRobotAcceleration = 3.0f;      // m/s^2, used to brake too
+inline constexpr float kRobotTurnRate = 3.14159265358979323846f;  // 180 deg/s
+inline constexpr float kRobotHeadingTolerance = 0.02f; // radians
+inline constexpr float kRobotBatteryPerMeter = 0.0015f;
+inline constexpr float kRobotBatteryPerLiftMeter = 0.006f;
+inline constexpr float kRobotInitialBattery = 0.92f;
+inline constexpr float kRobotBeaconSpeed = 3.2f;       // rad/s
+inline constexpr float kRobotPickSeconds = 0.50f;      // transfer dwell
+inline constexpr float kRobotDropSeconds = 0.50f;      // drop dwell
+
+// The Phase 6 robot starts on the bottom cross-aisle. The conveyor occupies
+// the bay cells, so the robot stops at the adjacent aisle cell (20,6) and
+// extends its forks toward the drop cell (21,6).
+inline constexpr int kRobotSpawnX = 20;
+inline constexpr int kRobotSpawnZ = 11;
+inline constexpr int kRobotBayAccessX = 20;
+inline constexpr int kRobotBayAccessZ = 6;
+inline constexpr int kRobotBayDropX = 21;
+inline constexpr int kRobotBayDropZ = 6;
+
+// The retracted platform is 0.80 m, above the lowest shelf (0.30 m). Phase 6
+// therefore dispatches pick tasks from levels 1-3; level 0 remains visible
+// inventory but is deferred until the lift geometry supports a lower pick.
+inline constexpr int kRobotMinPickLevel = 1;
+
+inline constexpr unsigned int kRobotRandomSeed = 20261024u;
+inline constexpr int kBayDropVisualLimit = 6;
+
 // Phase 4 test scene: one robot patrols a circle in the open staging area so
 // the hierarchy, wheel spin and lift can be inspected without the Phase 6 FSM.
 inline constexpr float kRobotDemoCenterX = 27.75f;

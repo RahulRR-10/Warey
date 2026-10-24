@@ -1,6 +1,6 @@
 ﻿// app.cpp
-// Application loop plus the Phase 3 warehouse and the Phase 4 hierarchical
-// shuttle robot test scene.
+// Application loop plus the Phase 3 warehouse, Phase 5 path overlay and Phase 6
+// autonomous shuttle robot task.
 #include "app.h"
 
 #include <GL/freeglut.h>
@@ -11,7 +11,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <random>
+#include <utility>
 
+#include "render/draw_utils.h"
 #include "render/robot_model.h"
 
 #ifdef _WIN32
@@ -60,7 +63,8 @@ void enableVSync() {
 }  // namespace
 
 App::App()
-    : stepClock_(cfg::kSimDt, cfg::kMaxFrameDelta, cfg::kMaxSimStepsPerFrame) {}
+    : stepClock_(cfg::kSimDt, cfg::kMaxFrameDelta, cfg::kMaxSimStepsPerFrame),
+      rng_(cfg::kRobotRandomSeed) {}
 
 double App::nowSeconds() {
     using Clock = std::chrono::steady_clock;
@@ -83,7 +87,7 @@ void App::onInit() {
 #endif
     std::printf("[path] 4-connected A* ready (Manhattan heuristic); T toggles overlay\n");
     environment_.build(grid_, textures_);
-    initializeDemoRobot();
+    initializeRobot();
 
     const GLubyte* version = glGetString(GL_VERSION);
     const GLubyte* renderer = glGetString(GL_RENDERER);
@@ -209,50 +213,145 @@ void App::onIdle() {
 
 void App::updateSimulation(double dt) {
     sim_.timeSeconds += dt;
-    updateDemoRobot();
+    const RobotEvent event =
+        updateRobot(sim_.robot, grid_, static_cast<float>(dt));
+    handleRobotEvent(event);
 }
 
-void App::initializeDemoRobot() {
-    Robot& robot = sim_.demoRobot;
-    robot.id = 1;
-    robot.battery = cfg::kRobotDemoStartBattery;
-    robot.state = RobotState::Idle;
-    robot.taskId = -1;
-    robot.carrying = true;
-    robot.carriedVariant = 0;
-    updateDemoRobot();
+void App::initializeRobot() {
+    initRobot(sim_.robot, 1, Int2{cfg::kRobotSpawnX, cfg::kRobotSpawnZ}, grid_);
+    sim_.robot.heading = 0.0f;
+    sim_.robot.targetHeading = 0.0f;
 
-    std::printf("[robot] Phase 4 demo: shuttle #%d patrols the open staging area; "
-                "lift %.2f-%.2f m, wheel radius %.2f m\n",
-                robot.id, cfg::kRobotLiftMin, cfg::kRobotLiftMax,
-                cfg::kRobotWheelRadius);
+    std::printf("[robot] Phase 6: shuttle #%d ready at cell (%d,%d); "
+                "SPACE dispatches a random occupied slot; lift %.2f-%.2f m\n",
+                sim_.robot.id, sim_.robot.cell.x, sim_.robot.cell.z,
+                cfg::kRobotLiftMin, cfg::kRobotLiftMax);
     std::fflush(stdout);
 }
 
-void App::updateDemoRobot() {
-    // A circular patrol keeps the wheels rolling without slipping: wheelAngle
-    // is the travelled distance divided by the wheel radius. The lift cycles
-    // through its full range so the scissor arms and level platform are easy to
-    // inspect. Phase 6 replaces this scripted motion with the robot FSM.
-    const float time = static_cast<float>(sim_.timeSeconds);
-    const float orbit = time * cfg::kRobotDemoAngularSpeed;
+void App::dispatchRandomTask() {
+    if (sim_.robot.state != RobotState::Idle) {
+        std::printf("[task] robot #%d is busy (%s); wait for the current task\n",
+                    sim_.robot.id, "active");
+        std::fflush(stdout);
+        return;
+    }
 
-    Robot& robot = sim_.demoRobot;
-    robot.pos.x = cfg::kRobotDemoCenterX + cfg::kRobotDemoRadius * std::cos(orbit);
-    robot.pos.y = 0.0f;
-    robot.pos.z = cfg::kRobotDemoCenterZ + cfg::kRobotDemoRadius * std::sin(orbit);
+    std::vector<std::pair<Int2, int>> candidates;
+    for (const Int2& rack : grid_.rackCells()) {
+        for (int level = cfg::kRobotMinPickLevel; level < grid_.levels(); ++level) {
+            if (grid_.slot(rack.x, rack.z, level).occupied) {
+                candidates.emplace_back(rack, level);
+            }
+        }
+    }
 
-    // Local +Z is forward, so a counter-clockwise XZ circle has heading -orbit.
-    robot.heading = std::fmod(-orbit, 2.0f * kPi);
-    robot.targetHeading = robot.heading;
-    robot.speed = cfg::kRobotDemoRadius * cfg::kRobotDemoAngularSpeed;
-    robot.wheelAngle = (cfg::kRobotDemoRadius * orbit) / cfg::kRobotWheelRadius;
+    if (candidates.empty()) {
+        std::printf("[task] no occupied pickable slot remains\n");
+        std::fflush(stdout);
+        return;
+    }
 
-    const float liftPhase = std::fmod(time, cfg::kRobotDemoLiftPeriod) /
-                            cfg::kRobotDemoLiftPeriod;
-    const float liftWave = 0.5f * (1.0f - std::cos(liftPhase * 2.0f * kPi));
-    robot.liftHeight = lerpf(cfg::kRobotLiftMin, cfg::kRobotLiftMax, liftWave);
-    robot.beaconAngle = std::fmod(time * cfg::kRobotDemoBeaconSpeed, 2.0f * kPi);
+    std::uniform_int_distribution<int> pick(
+        0, static_cast<int>(candidates.size()) - 1);
+    const auto [rackCell, level] = candidates[pick(rng_)];
+    const Int2 access = grid_.accessCell(rackCell.x, rackCell.z);
+    if (access.x < 0) {
+        std::printf("[task] rack (%d,%d) has no access cell\n", rackCell.x, rackCell.z);
+        std::fflush(stdout);
+        return;
+    }
+
+    const int taskId = nextTaskId_++;
+    const bool assigned = assignPickTask(
+        sim_.robot, grid_, taskId, rackCell, level, access,
+        Int2{cfg::kRobotBayAccessX, cfg::kRobotBayAccessZ},
+        Int2{cfg::kRobotBayDropX, cfg::kRobotBayDropZ});
+    if (!assigned) {
+        std::printf("[task] #%d could not be assigned from cell (%d,%d)\n",
+                    taskId, sim_.robot.cell.x, sim_.robot.cell.z);
+    } else {
+        std::printf("[task] #%d assigned: rack (%d,%d,L%d) via (%d,%d), "
+                    "%zu path cells\n",
+                    taskId, rackCell.x, rackCell.z, level, access.x, access.z,
+                    sim_.robot.path.size());
+    }
+    std::fflush(stdout);
+}
+
+void App::handleRobotEvent(const RobotEvent& event) {
+    switch (event.type) {
+        case RobotEventType::None:
+            break;
+
+        case RobotEventType::Picked: {
+            Slot& slot = grid_.slot(event.rackCell.x, event.rackCell.z,
+                                    event.rackLevel);
+            slot.occupied = false;
+            std::printf("[task] #%d picked box variant %u at R(%d,%d,L%d); "
+                        "rack slot now empty\n",
+                        event.taskId, static_cast<unsigned>(event.variant),
+                        event.rackCell.x, event.rackCell.z, event.rackLevel);
+            std::fflush(stdout);
+            break;
+        }
+
+        case RobotEventType::Dropped:
+            sim_.bayDrops.push_back(BayDrop{event.bayCell, event.variant});
+            while (sim_.bayDrops.size() >
+                   static_cast<std::size_t>(cfg::kBayDropVisualLimit)) {
+                sim_.bayDrops.erase(sim_.bayDrops.begin());
+            }
+            std::printf("[task] #%d DONE: box variant %u dropped at bay (%d,%d); "
+                        "battery %.0f%%\n",
+                        event.taskId, static_cast<unsigned>(event.variant),
+                        event.bayCell.x, event.bayCell.z,
+                        static_cast<double>(sim_.robot.battery) * 100.0);
+            std::fflush(stdout);
+            break;
+
+        case RobotEventType::Failed:
+            std::printf("[task] #%d FAILED for robot #%d at cell (%d,%d)\n",
+                        event.taskId, event.robotId, sim_.robot.cell.x,
+                        sim_.robot.cell.z);
+            std::fflush(stdout);
+            break;
+    }
+}
+
+void App::renderDroppedBoxes() const {
+    if (sim_.bayDrops.empty()) {
+        return;
+    }
+
+    static const TextureId kVariants[3] = {
+        TextureId::BoxCardboardA,
+        TextureId::BoxCardboardB,
+        TextureId::BoxCardboardC,
+    };
+
+    for (std::size_t i = 0; i < sim_.bayDrops.size(); ++i) {
+        const BayDrop& drop = sim_.bayDrops[i];
+        const Vec3 base = grid_.cellCenter(drop.cell.x, drop.cell.z);
+        const int slot = static_cast<int>(i) % cfg::kBayDropVisualLimit;
+        const int column = slot % 3;
+        const int row = slot / 3;
+        const Vec3 center{
+            base.x + static_cast<float>(column - 1) * 0.65f,
+            cfg::kConveyorBeltY + 0.5f * cfg::kBoxSize[1] +
+                static_cast<float>(row) * (cfg::kBoxSize[1] + 0.01f),
+            base.z,
+        };
+
+        const int variant = static_cast<int>(drop.variant) % 3;
+        textures_.bind(kVariants[variant]);
+        glColor3f(1.0f, 1.0f, 1.0f);
+        drawTexturedBox(center,
+                        {cfg::kBoxSize[0], cfg::kBoxSize[1], cfg::kBoxSize[2]},
+                        cfg::kPropMetersPerRepeat);
+        textures_.unbind();
+    }
 }
 
 void App::runPathfindingSelfTest() const {
@@ -330,20 +429,15 @@ void App::togglePathOverlay() {
     updateWindowTitle();
 }
 
-void App::renderPathOverlay() const {
-    if (!pathOverlay_ || demoPath_.empty()) {
+void App::drawPath(const std::vector<Int2>& cells,
+                   const std::vector<Int2>& turnPoints) const {
+    if (cells.empty()) {
         return;
     }
 
-    glDisable(GL_LIGHTING);
-    glDisable(GL_TEXTURE_2D);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);  // additive glow on the dark floor
-    glDepthMask(GL_FALSE);
-
-    auto drawStrip = [this]() {
+    auto drawStrip = [this, &cells]() {
         glBegin(GL_LINE_STRIP);
-        for (const Int2& cell : demoPath_.cells) {
+        for (const Int2& cell : cells) {
             const Vec3 center = grid_.cellCenter(cell.x, cell.z);
             glVertex3f(center.x, cfg::kPathY, center.z);
         }
@@ -359,11 +453,11 @@ void App::renderPathOverlay() const {
     glColor4fv(cfg::kPathCoreColor);
     drawStrip();
 
-    if (!demoPath_.turnPoints.empty()) {
+    if (!turnPoints.empty()) {
         glPointSize(cfg::kPathTurnPointSize);
         glColor4fv(cfg::kPathTurnColor);
         glBegin(GL_POINTS);
-        for (const Int2& cell : demoPath_.turnPoints) {
+        for (const Int2& cell : turnPoints) {
             const Vec3 center = grid_.cellCenter(cell.x, cell.z);
             glVertex3f(center.x, cfg::kPathY, center.z);
         }
@@ -371,10 +465,8 @@ void App::renderPathOverlay() const {
     }
 
     glPointSize(cfg::kPathEndpointSize);
-    const Vec3 startCenter =
-        grid_.cellCenter(demoPath_.cells.front().x, demoPath_.cells.front().z);
-    const Vec3 goalCenter =
-        grid_.cellCenter(demoPath_.cells.back().x, demoPath_.cells.back().z);
+    const Vec3 startCenter = grid_.cellCenter(cells.front().x, cells.front().z);
+    const Vec3 goalCenter = grid_.cellCenter(cells.back().x, cells.back().z);
 
     glColor4fv(cfg::kPathStartColor);
     glBegin(GL_POINTS);
@@ -385,6 +477,30 @@ void App::renderPathOverlay() const {
     glBegin(GL_POINTS);
     glVertex3f(goalCenter.x, cfg::kPathY, goalCenter.z);
     glEnd();
+}
+
+void App::renderPathOverlay() const {
+    if (!pathOverlay_) {
+        return;
+    }
+
+    const bool activePath =
+        !sim_.robot.path.empty() && sim_.robot.state != RobotState::Idle;
+    if (!activePath && demoPath_.empty()) {
+        return;
+    }
+
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);  // additive glow on the dark floor
+    glDepthMask(GL_FALSE);
+
+    if (activePath) {
+        drawPath(sim_.robot.path, sim_.robot.pathTurnPoints);
+    } else {
+        drawPath(demoPath_.cells, demoPath_.turnPoints);
+    }
 
     glPointSize(1.0f);
     glLineWidth(1.0f);
@@ -405,10 +521,11 @@ void App::onDisplay() {
     // racks and boxes.
     environment_.renderStatic();
     environment_.renderInventory(grid_, textures_);
+    renderDroppedBoxes();
     environment_.renderAnimated(textures_, sim_.timeSeconds);
     environment_.renderDecals(grid_, textures_);
     renderPathOverlay();
-    drawRobot(sim_.demoRobot, textures_);
+    drawRobot(sim_.robot, textures_);
     renderDebugOverlay();
 
     glutSwapBuffers();
@@ -480,6 +597,9 @@ void App::onKeyboard(unsigned char key) {
         case 't':
         case 'T':
             togglePathOverlay();
+            break;
+        case ' ':
+            dispatchRandomTask();
             break;
         default:
             break;

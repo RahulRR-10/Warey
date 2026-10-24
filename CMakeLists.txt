@@ -48,6 +48,7 @@ add_executable(warehouse_twin
     src/render/textures.cpp
     src/sim/grid.cpp
     src/sim/pathfinding.cpp
+    src/sim/robot.cpp
 )
 
 target_include_directories(warehouse_twin PRIVATE
@@ -136,4 +137,22 @@ if(WAREHOUSE_BUILD_TESTS)
     endif()
 
     add_test(NAME pathfinding COMMAND pathfinding_test)
+
+    add_executable(robot_test
+        tests/test_robot.cpp
+        src/sim/grid.cpp
+        src/sim/pathfinding.cpp
+        src/sim/robot.cpp
+    )
+    target_include_directories(robot_test PRIVATE src)
+    set_target_properties(robot_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(MSVC)
+        target_compile_options(robot_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(robot_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME robot COMMAND robot_test)
 endif()

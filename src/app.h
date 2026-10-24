@@ -6,6 +6,10 @@
 // multiple cameras behind this same interface.
 #pragma once
 
+#include <cstdint>
+#include <random>
+#include <vector>
+
 #include "config.h"
 #include "input.h"
 #include "render/camera.h"
@@ -16,9 +20,15 @@
 #include "sim/pathfinding.h"
 #include "sim/robot.h"
 
+struct BayDrop {
+    Int2 cell{};
+    std::uint8_t variant = 0;
+};
+
 struct SimState {
     double timeSeconds = 0.0;
-    Robot demoRobot;  // Phase 4 model test scene; Phase 6 replaces this with a fleet.
+    Robot robot;  // Phase 6 single-robot scene; Phase 7 replaces this with a fleet.
+    std::vector<BayDrop> bayDrops;
 };
 
 class App {
@@ -56,11 +66,15 @@ public:
 
 private:
     void setupGL();
-    void initializeDemoRobot();
+    void initializeRobot();
+    void dispatchRandomTask();
+    void handleRobotEvent(const RobotEvent& event);
     void updateSimulation(double dt);
-    void updateDemoRobot();
     void togglePathOverlay();
     void renderPathOverlay() const;
+    void drawPath(const std::vector<Int2>& cells,
+                  const std::vector<Int2>& turnPoints) const;
+    void renderDroppedBoxes() const;
     void runPathfindingSelfTest() const;
     void updateWindowTitle();
     void renderDebugOverlay() const;
@@ -76,6 +90,8 @@ private:
     Grid grid_;
     Environment environment_;
     PathResult demoPath_;
+    std::mt19937 rng_;
+    int nextTaskId_ = 1;
     bool debugOverlay_ = false;
     bool pathOverlay_ = false;
 

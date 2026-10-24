@@ -1,6 +1,6 @@
 // sim/robot.h
-// Shared robot state. The model renderer reads this struct but never mutates
-// it; later phases add motion, task and coordination state here.
+// Shared robot state and the Phase 6 motion/FSM API. The model renderer reads
+// this struct but never mutates it; robot.cpp owns simulation changes.
 #pragma once
 
 #include <cstddef>
@@ -25,6 +25,23 @@ enum class RobotState : std::uint8_t {
     Waiting,
 };
 
+enum class RobotEventType : std::uint8_t {
+    None,
+    Picked,
+    Dropped,
+    Failed,
+};
+
+struct RobotEvent {
+    RobotEventType type = RobotEventType::None;
+    int robotId = -1;
+    int taskId = -1;
+    Int2 rackCell{-1, -1};
+    int rackLevel = -1;
+    std::uint8_t variant = 0;
+    Int2 bayCell{-1, -1};  // conveyor drop cell
+};
+
 struct Robot {
     int id = 0;
 
@@ -45,11 +62,42 @@ struct Robot {
     bool carrying = false;
     std::uint8_t carriedVariant = 0;  // 0..2 selects box_cardboard_a/b/c
 
-    // Filled by pathfinding/motion in later phases. Kept here now so the
-    // renderer and future FSM share one state definition.
+    // Path and motion. `cell` is the cell the robot is currently centred on or
+    // leaving; `pathIdx` points at that cell in `path`. Every move is exactly
+    // along the current segment, so the robot never slides sideways.
     std::vector<Int2> path;
+    std::vector<Int2> pathTurnPoints;
     std::size_t pathIdx = 0;
     Int2 cell{};
     Int2 nextCell{};
     float waitTimer = 0.0f;
+
+    // Active task. The access cell is the aisle cell where the robot aligns
+    // with the rack. The bay access cell is where it stops before dropping onto
+    // the conveyor cell.
+    Int2 taskRackCell{-1, -1};
+    int taskRackLevel = -1;
+    Int2 taskAccessCell{-1, -1};
+    Int2 taskBayAccessCell{-1, -1};
+    Int2 taskBayDropCell{-1, -1};
+    float targetLift = 0.0f;
+    float stateTimer = 0.0f;
 };
+
+// Places a fresh robot at a cell centre with the retracted lift.
+void initRobot(Robot& robot, int id, Int2 cell, const Grid& grid, float heading = 0.0f);
+
+// Assigns a pick task and plans the first leg to the rack access cell. Returns
+// false (leaving the robot idle) if the robot is busy or no route exists.
+bool assignPickTask(Robot& robot,
+                    const Grid& grid,
+                    int taskId,
+                    Int2 rackCell,
+                    int level,
+                    Int2 accessCell,
+                    Int2 bayAccessCell,
+                    Int2 bayDropCell);
+
+// Advances one fixed simulation tick. Events are returned for inventory,
+// task-queue and visual bookkeeping; the caller owns those mutations.
+RobotEvent updateRobot(Robot& robot, const Grid& grid, float dt);

@@ -646,3 +646,108 @@ Release smoke test: 300 frames, exit code 0, 17/17 textures, no fallback.
   deceleration and shortest-angle heading interpolation at the turn points.
 - The pathfinding test expectations assume the current 24 x 12 map, just like
   the Phase 3 grid test. Update both if the map changes.
+
+---
+
+## Phase 6 — Robot motion and state machine  [MVP]
+
+**Status: complete** (2026-10-24)
+
+### What was built
+
+- `src/sim/robot.cpp/h` with a cell-centred motion controller and the full
+  pick/drop FSM:
+  `IDLE -> TO_RACK -> ALIGN -> LIFT_UP -> PICK -> LIFT_DOWN -> TO_BAY -> DROP ->
+  IDLE`.
+- Acceleration and braking at `3.0 m/s²`, a `2.0 m/s` speed cap, a `180°/s`
+  in-place turn rate and shortest-angle heading interpolation. The robot only
+  translates while aligned with its current path segment; corners stop exactly
+  on the cell centre, rotate, then accelerate again. Straight runs cross cell
+  boundaries without stopping.
+- `ALIGN` faces the rack access direction. `LIFT_UP` raises the platform to the
+  slot shelf height. `PICK` emits a `Picked` event after a short transfer dwell;
+  the app clears the rack slot and the renderer shows the carton on the deck.
+  `LIFT_DOWN` retracts the platform, plans the bay leg and drives to `(20,6)`.
+  `DROP` faces the conveyor and emits a `Dropped` event after its dwell; the app
+  adds a carton on the conveyor at `(21,6)` and logs `DONE`.
+- Wheel angle advances by travelled distance divided by wheel radius; beacon
+  angle advances every tick; battery drains with distance and lift movement.
+- `SPACE` builds a random pick task from occupied levels 1-3, computes the A*
+  route to the rack access cell, and logs the task id, slot and path length.
+- The `T` overlay now draws the active robot path while a task is running and
+  falls back to the Phase 5 demo route when the robot is idle.
+- Bay cartons are drawn on the conveyor with the three existing carton textures
+  and a small deterministic six-box display cap.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Robot picks from the correct slot and the slot becomes empty | PASS | Live run assigned `R(8,7,L3)`, logged `picked box variant 0 ... rack slot now empty`, and the rendered inventory box disappeared. `robot_test` asserts the event slot/level and occupancy change. |
+| Full FSM reaches `DONE` without manual intervention | PASS | Live run completed at sim 55.18 s with `[task] #1 DONE ... dropped at bay (21,6)` and battery 81%. The robot returned to `IDLE`. |
+| Acceleration, braking, shortest-angle turns, no teleport/jitter/sliding | PASS | Motion is limited to the current segment direction; corners rotate in place at 180°/s; straight cells keep speed. `robot_test` checks per-tick displacement <= max speed and heading alignment, and the live capture shows a continuous route. |
+| Behaviour is frame-rate independent | PASS | Fixed 60 Hz simulation; `robot_test` completes the same task on tick 2950 at both 30 FPS and 144 FPS render loops. |
+| Wheel, beacon, battery and lift updates | PASS | `robot_test` checks wheel/beacon progression and battery drain; live run reached L3 shelf height and returned to `IDLE` with 81% battery. |
+| Bay transfer is visible | PASS | Live capture shows the robot at the bay with a carton on the conveyor; `Dropped` event stores the box at `(21,6)`. |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --frames 300
+
+# Interactive task verification (press SPACE in the window)
+.\build\bin\Release\warehouse_twin.exe
+```
+
+Observed logs:
+
+```text
+[robot] Phase 6: shuttle #1 ready at cell (20,11); SPACE dispatches a random occupied slot; lift 0.80-3.30 m
+[task] #1 assigned: rack (8,7,L3) via (9,7), 16 path cells
+[task] #1 picked box variant 0 at R(8,7,L3); rack slot now empty
+[task] #1 DONE: box variant 0 dropped at bay (21,6); battery 81%
+[app] closed: wall 55.44 s, sim 55.18 s (1.00x real time), 3311 ticks, 19550 frames
+robot tests: PASS (task 2950 ticks at 30 FPS, 2950 ticks at 144 FPS)
+[path] startup self-test: PASS (5 cases, 0 failure(s))   # Debug --frames 5
+```
+
+Release CTest result: 4/4 passed (`fixed_timestep`, `grid`, `pathfinding`,
+`robot`). Release smoke test: 300 frames, exit code 0, 17/17 textures, no
+fallback. Visual evidence was captured from the live overview at the rack and
+bay; the bay crop shows the dropped carton beside the robot on the conveyor.
+
+### Design decisions
+
+- **Cell-centred motion instead of a smoothed spline.** The robot's logical
+  position remains tied to the grid, which keeps Phase 8 traffic/reservation
+  logic simple and guarantees no rack clipping. Corners are explicit in-place
+  rotations; straight runs still maintain speed across cell boundaries.
+- **Events keep inventory ownership in the app.** `robot.cpp` never mutates the
+  `Grid`. `Picked` and `Dropped` events carry the task/slot/variant/bay data, so
+  the app can update inventory, the task queue and visuals in one place.
+- **Levels 1-3 only.** The Phase 4 platform retracts to 0.80 m, above the 0.30 m
+  lowest shelf. Picking level 0 would require lowering the platform through the
+  equipment deck, so it is deferred rather than faked. Most of the 226 occupied
+  slots remain pickable on levels 1-3.
+- **Bay approach instead of driving onto the conveyor.** The conveyor occupies
+  the bay cells. The robot stops at `(20,6)` and extends its forks toward
+  `(21,6)`, which keeps the chassis clear of the belt and still places the box
+  on the conveyor visually.
+- **Active path fallback.** `T` remains a useful debug view after Phase 5: it
+  draws the robot's remaining task route during motion and preserves the demo
+  route when no task is active.
+
+### Known issues / deferred
+
+- Only one robot and one task at a time; Phase 7 adds the task queue,
+  dispatcher, four robots and stats.
+- There is no reservation or traffic layer yet, so Phase 8 is still required
+  before multiple robots can share aisles safely.
+- Level 0 inventory is visible but not pickable with the current lift geometry.
+- The bay carton display is capped at six boxes and does not simulate conveyor
+  transport or outbound shipping; Phase 7+ can add a bay queue.
+- The robot does not avoid other robots or wait for blocked aisles; Phase 8
+  adds cell locks, waiting and deadlock recovery.
