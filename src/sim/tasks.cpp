@@ -11,7 +11,7 @@
 #include <utility>
 
 #include "config.h"
-#include "sim/pathfinding.h"
+#include "sim/reservation.h"
 
 TaskQueue::TaskQueue() {
     rng_.seed(cfg::kTaskRandomSeed);
@@ -70,10 +70,9 @@ int TaskQueue::enqueueRandomPick(Grid& grid, double now, bool manual) {
     task.rackCell = rackCell;
     task.level = level;
     task.accessCell = access;
-    task.bayCell = Int2{cfg::kRobotBayDropX, cfg::kRobotBayDropZ};
-    task.bayAccessCell = Int2{cfg::kRobotBayAccessX, cfg::kRobotBayAccessZ};
     task.status = TaskStatus::Pending;
     task.createdAt = now;
+    setBayStation(task, chooseBayStation(nullptr));
     tasks_.push_back(task);
 
     std::printf("[orders] #%d queued (%s): R(%d,%d,L%d) via access (%d,%d)\n",
@@ -84,35 +83,94 @@ int TaskQueue::enqueueRandomPick(Grid& grid, double now, bool manual) {
 }
 
 int TaskQueue::chooseTaskForRobot(const Grid& grid,
-                                  const Task& task,
+                                  Task& task,
                                   const std::vector<Robot>& robots,
+                                  const ReservationManager* reservations,
                                   int& pathCost) const {
     int bestRobot = -1;
     int bestCost = std::numeric_limits<int>::max();
+    Int2 bestAccess = task.accessCell;
+
+    const std::vector<Int2> candidates =
+        grid.accessCandidates(task.rackCell.x, task.rackCell.z);
+    if (candidates.empty()) {
+        return -1;
+    }
 
     for (const Robot& robot : robots) {
         if (robot.state != RobotState::Idle || robot.taskId >= 0) {
             continue;
         }
-        const PathResult route = findPath(grid, robot.cell, task.accessCell);
-        if (!route.found) {
-            continue;
-        }
-        if (route.cost < bestCost ||
-            (route.cost == bestCost && robot.id < bestRobot)) {
-            bestCost = route.cost;
-            bestRobot = robot.id;
+        const std::vector<Int2> blocked =
+            reservations != nullptr ? reservations->blockedCellsFor(robot.id)
+                                     : std::vector<Int2>{};
+        for (const Int2& access : candidates) {
+            const PathResult route =
+                findRobotPath(grid, robot.cell, access, blocked);
+            if (!route.found) {
+                continue;
+            }
+            if (route.cost < bestCost ||
+                (route.cost == bestCost && robot.id < bestRobot)) {
+                bestCost = route.cost;
+                bestRobot = robot.id;
+                bestAccess = access;
+            }
         }
     }
 
+    if (bestRobot >= 0) {
+        task.accessCell = bestAccess;
+    }
     pathCost = bestCost;
     return bestRobot;
+}
+
+int TaskQueue::chooseBayStation(const ReservationManager* reservations) const {
+    int bestStation = 0;
+    int bestScore = std::numeric_limits<int>::max();
+
+    for (int station = 0; station < cfg::kBayStationCount; ++station) {
+        int score = 0;
+        for (const Task& task : tasks_) {
+            if (task.bayStation != station) {
+                continue;
+            }
+            if (task.status == TaskStatus::Pending ||
+                task.status == TaskStatus::Assigned ||
+                task.status == TaskStatus::Picked) {
+                ++score;
+            }
+        }
+        if (reservations != nullptr) {
+            const Int2 access{cfg::kRobotBayAccessCells[station][0],
+                              cfg::kRobotBayAccessCells[station][1]};
+            if (reservations->lockedByOther(access, -1)) {
+                score += 100;
+            }
+        }
+        if (score < bestScore) {
+            bestScore = score;
+            bestStation = station;
+        }
+    }
+    return bestStation;
+}
+
+void TaskQueue::setBayStation(Task& task, int station) const {
+    task.bayStation = std::max(0, std::min(station, cfg::kBayStationCount - 1));
+    task.bayAccessCell =
+        Int2{cfg::kRobotBayAccessCells[task.bayStation][0],
+             cfg::kRobotBayAccessCells[task.bayStation][1]};
+    task.bayCell = Int2{cfg::kRobotBayDropCells[task.bayStation][0],
+                        cfg::kRobotBayDropCells[task.bayStation][1]};
 }
 
 void TaskQueue::update(double now,
                        double dt,
                        Grid& grid,
-                       std::vector<Robot>& robots) {
+                       std::vector<Robot>& robots,
+                       ReservationManager* reservations) {
     if (autoEnabled_ && autoRate_ > 0.0) {
         autoAccumulator_ += dt;
         const double interval = 1.0 / autoRate_;
@@ -135,10 +193,12 @@ void TaskQueue::update(double now,
         }
 
         int pathCost = 0;
-        const int robotId = chooseTaskForRobot(grid, task, robots, pathCost);
+        const int robotId =
+            chooseTaskForRobot(grid, task, robots, reservations, pathCost);
         if (robotId < 0) {
             continue;
         }
+        setBayStation(task, chooseBayStation(reservations));
 
         Robot* robot = nullptr;
         for (Robot& candidate : robots) {
@@ -152,7 +212,8 @@ void TaskQueue::update(double now,
         }
 
         if (!assignPickTask(*robot, grid, task.id, task.rackCell, task.level,
-                            task.accessCell, task.bayAccessCell, task.bayCell)) {
+                            task.accessCell, task.bayAccessCell, task.bayCell,
+                            reservations)) {
             continue;
         }
 

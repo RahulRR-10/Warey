@@ -10,6 +10,8 @@
 #include "sim/grid.h"
 #include "sim/robot.h"
 
+class ReservationManager;
+
 enum class TaskStatus : std::uint8_t {
     Pending,
     Assigned,
@@ -25,6 +27,7 @@ struct Task {
     Int2 accessCell{-1, -1};
     Int2 bayCell{-1, -1};       // conveyor drop cell
     Int2 bayAccessCell{-1, -1}; // aisle cell where the robot stops
+    int bayStation = 0;
 
     TaskStatus status = TaskStatus::Pending;
     int robotId = -1;
@@ -52,7 +55,11 @@ public:
     // task id, or -1 when no stock is available.
     int enqueueRandomPick(Grid& grid, double now, bool manual = false);
 
-    void update(double now, double dt, Grid& grid, std::vector<Robot>& robots);
+    void update(double now,
+                double dt,
+                Grid& grid,
+                std::vector<Robot>& robots,
+                ReservationManager* reservations = nullptr);
 
     // Lifecycle hooks called from the app when a robot event arrives.
     void onPicked(int taskId, Grid& grid, double now);
@@ -70,9 +77,13 @@ public:
 
 private:
     bool isPickable(const Grid& grid, const Int2& cell, int level) const;
-    int chooseTaskForRobot(const Grid& grid, const Task& task,
+    int chooseTaskForRobot(const Grid& grid,
+                           Task& task,
                            const std::vector<Robot>& robots,
+                           const ReservationManager* reservations,
                            int& pathCost) const;
+    int chooseBayStation(const ReservationManager* reservations) const;
+    void setBayStation(Task& task, int station) const;
     void releaseReservation(Grid& grid, const Task& task);
 
     std::vector<Task> tasks_;

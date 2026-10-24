@@ -76,15 +76,15 @@ inline constexpr int   kGridHeight = 12;   // cells along Z
 inline constexpr char kMapRows[kGridHeight][kGridWidth + 1] = {
     "C.C.C.C.C...............",
     "........................",
-    ".##.##.##.##.##.........",
-    ".##.##.##.##.##.........",
-    ".##.##.##.##.##.........",
-    ".##.##.##.##.##......BBB",
-    ".##.##.##.##.##......BBB",
-    ".##.##.##.##.##......BBB",
-    ".##.##.##.##.##.........",
-    ".##.##.##.##.##.........",
-    ".##.##.##.##.##.........",
+    "..##..##..##..##.....BBB",
+    "..##..##..##..##.....BBB",
+    "..##..##..##..##.....BBB",
+    "..##..##..##..##.....BBB",
+    ".....................BBB",
+    ".....................BBB",
+    "..##..##..##..##.....BBB",
+    "..##..##..##..##........",
+    "..##..##..##..##........",
     "........................",
 };
 
@@ -283,6 +283,18 @@ inline constexpr int kRobotBayAccessZ = 6;
 inline constexpr int kRobotBayDropX = 21;
 inline constexpr int kRobotBayDropZ = 6;
 
+// Phase 8 parallel bay stations. The conveyor has three rows, so three robots
+// can approach and unload independently instead of queuing for one cell.
+inline constexpr int kBayStationCount = 7;
+inline constexpr int kRobotBayAccessCells[kBayStationCount][2] = {
+    {20, 2}, {20, 3}, {20, 4}, {20, 5},
+    {20, 6}, {20, 7}, {20, 8},
+};
+inline constexpr int kRobotBayDropCells[kBayStationCount][2] = {
+    {21, 2}, {21, 3}, {21, 4}, {21, 5},
+    {21, 6}, {21, 7}, {21, 8},
+};
+
 // The retracted platform is 0.80 m, above the lowest shelf (0.30 m). Phase 6
 // therefore dispatches pick tasks from levels 1-3; level 0 remains visible
 // inventory but is deferred until the lift geometry supports a lower pick.
@@ -305,6 +317,21 @@ inline constexpr bool kTaskAutoStartEnabled = true;
 inline constexpr int kTaskInitialOrders = 4;
 inline constexpr float kStatsPrintIntervalSeconds = 5.0f;
 inline constexpr float kStatsWindowSeconds = 60.0f;
+
+// Phase 8 traffic and stress-test configuration. The right-hand open area
+// holds a 4 x 3 block of dedicated parking cells, away from the rack aisles and
+// clear of the conveyor bay.
+inline constexpr float kRobotWaitTimeoutSeconds = 2.0f;
+inline constexpr int kRobotMaxReplans = 2;
+inline constexpr int kStressRobotCount = 12;
+inline constexpr int kParkingCellCount = 12;
+inline constexpr int kParkingCells[kParkingCellCount][2] = {
+    {16, 8}, {17, 8}, {18, 8}, {19, 8},
+    {16, 9}, {17, 9}, {18, 9}, {19, 9},
+    {16, 10}, {17, 10}, {18, 10}, {19, 10},
+};
+inline constexpr float kStressOrderRatePerSecond = 2.0f;  // one order / 0.5 s
+inline constexpr int kStressDurationSeconds = 300;
 
 // Phase 4 test scene: one robot patrols a circle in the open staging area so
 // the hierarchy, wheel spin and lift can be inspected without the Phase 6 FSM.

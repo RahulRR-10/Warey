@@ -171,20 +171,21 @@ int main() {
            "straight run has four cells, three steps and no turns");
 
     const PathResult corner =
-        findPath(grid, Int2{0, 11}, Int2{3, 9}, noBlockedCells);
-    checkPath(grid, Int2{0, 11}, Int2{3, 9}, noBlockedCells, corner, "corner");
-    expect(corner.found && corner.cells.size() == 6 && corner.cost == 5,
-           "corner run has six cells and five steps");
-    expect(corner.turnPoints.size() == 1 && corner.turnPoints[0] == Int2{3, 11},
-           "corner turn point is the shared cell (3,11)");
+        findPath(grid, Int2{0, 11}, Int2{4, 9}, noBlockedCells);
+    checkPath(grid, Int2{0, 11}, Int2{4, 9}, noBlockedCells, corner, "corner");
+    expect(corner.found && corner.cells.size() == 7 && corner.cost == 6,
+           "corner run has seven cells and six steps");
+    expect(corner.turnPoints.size() == 1 && corner.turnPoints[0] == Int2{4, 11},
+           "corner turn point is the shared cell (4,11)");
 
     // A long route around the rack block exercises many straight cells and two
     // turns, while the BFS reference confirms optimality.
     const PathResult longRoute =
-        findPath(grid, Int2{3, 2}, Int2{20, 6}, noBlockedCells);
-    checkPath(grid, Int2{3, 2}, Int2{20, 6}, noBlockedCells, longRoute, "long route");
-    expect(longRoute.found && longRoute.turnPoints.size() == 2,
-           "long route has two turns");
+        findPath(grid, Int2{4, 2}, Int2{20, 6}, noBlockedCells);
+    checkPath(grid, Int2{4, 2}, Int2{20, 6}, noBlockedCells, longRoute, "long route");
+    expect(longRoute.found && longRoute.turnPoints.size() >= 1 &&
+               longRoute.turnPoints.size() <= 2,
+           "long route uses the central cross-aisle with at most two turns");
 
     const PathResult rightSide =
         findPath(grid, Int2{15, 11}, Int2{23, 0}, noBlockedCells);
@@ -196,20 +197,20 @@ int main() {
     checkPath(grid, Int2{0, 0}, Int2{20, 0}, noBlockedCells, topAisle, "top aisle");
 
     // Blocking the natural corner forces a detour through the top cross-aisle.
-    const std::vector<Int2> blockedCorner = {Int2{3, 11}};
+    const std::vector<Int2> blockedCorner = {Int2{4, 11}};
     const PathResult detour =
-        findPath(grid, Int2{0, 11}, Int2{3, 9}, blockedCorner);
-    checkPath(grid, Int2{0, 11}, Int2{3, 9}, blockedCorner, detour, "detour");
+        findPath(grid, Int2{0, 11}, Int2{4, 9}, blockedCorner);
+    checkPath(grid, Int2{0, 11}, Int2{4, 9}, blockedCorner, detour, "detour");
     expect(detour.found && detour.cost > corner.cost,
            "blocking the corner produces a longer route");
-    expect(!containsCell(detour.cells, Int2{3, 11}),
+    expect(!containsCell(detour.cells, Int2{4, 11}),
            "detour does not contain the blocked corner");
 
     // Rack cells are not legal endpoints.
     const PathResult rackGoal =
-        findPath(grid, Int2{0, 11}, Int2{1, 2}, noBlockedCells);
+        findPath(grid, Int2{0, 11}, Int2{2, 2}, noBlockedCells);
     expect(rackGoal.empty(), "rack goal returns an empty path");
-    expect(findPath(grid, Int2{1, 2}, Int2{0, 11}, noBlockedCells).empty(),
+    expect(findPath(grid, Int2{2, 2}, Int2{0, 11}, noBlockedCells).empty(),
            "rack start returns an empty path");
 
     // Blocked goal, blocked start and out-of-bounds endpoints all fail safely.

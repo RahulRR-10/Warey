@@ -48,6 +48,7 @@ add_executable(warehouse_twin
     src/render/textures.cpp
     src/sim/grid.cpp
     src/sim/pathfinding.cpp
+    src/sim/reservation.cpp
     src/sim/robot.cpp
     src/sim/tasks.cpp
     src/sim/stats.cpp
@@ -144,6 +145,7 @@ if(WAREHOUSE_BUILD_TESTS)
         tests/test_robot.cpp
         src/sim/grid.cpp
         src/sim/pathfinding.cpp
+        src/sim/reservation.cpp
         src/sim/robot.cpp
     )
     target_include_directories(robot_test PRIVATE src)
@@ -162,6 +164,7 @@ if(WAREHOUSE_BUILD_TESTS)
         tests/test_tasks.cpp
         src/sim/grid.cpp
         src/sim/pathfinding.cpp
+        src/sim/reservation.cpp
         src/sim/robot.cpp
         src/sim/tasks.cpp
         src/sim/stats.cpp

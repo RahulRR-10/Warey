@@ -58,6 +58,10 @@ public:
     Int2 accessCell(int x, int z) const;
     bool hasAccess(int x, int z) const;
 
+    // All adjacent aisle cells a robot can use to reach a rack cell. Most racks
+    // have one or two; the dispatcher uses this list to spread traffic.
+    std::vector<Int2> accessCandidates(int x, int z) const;
+
     int width() const { return cfg::kGridWidth; }
     int height() const { return cfg::kGridHeight; }
     int levels() const { return cfg::kRackLevels; }

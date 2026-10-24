@@ -92,6 +92,8 @@ void onClose() {
 void printUsage(const char* executable) {
     std::printf("Usage: %s [options]\n", executable);
     std::printf("  --frames N   render N frames then exit (automated smoke test)\n");
+    std::printf("  --stress     run 12 robots at 2 orders/s for 300 s, then exit\n");
+    std::printf("  --stress-seconds N  override the stress run duration\n");
     std::printf("  -h, --help   show this help\n");
     std::printf("\nControls:\n");
     std::printf("  1 / 4        overview / free-fly camera\n");
@@ -107,6 +109,8 @@ void printUsage(const char* executable) {
 
 struct Options {
     int frameLimit = 0;
+    bool stress = false;
+    int stressSeconds = cfg::kStressDurationSeconds;
     bool showHelp = false;
 };
 
@@ -138,6 +142,23 @@ bool parseOptions(int argc, char** argv, Options& options) {
                 std::fprintf(stderr, "--frames expects a non-negative integer\n");
                 return false;
             }
+        } else if (std::strcmp(arg, "--stress") == 0) {
+            options.stress = true;
+        } else if (std::strcmp(arg, "--stress-seconds") == 0) {
+            if (i + 1 >= argc ||
+                !parsePositiveInt(argv[++i], options.stressSeconds)) {
+                std::fprintf(stderr,
+                             "--stress-seconds expects a positive integer\n");
+                return false;
+            }
+            options.stress = true;
+        } else if (std::strncmp(arg, "--stress-seconds=", 17) == 0) {
+            if (!parsePositiveInt(arg + 17, options.stressSeconds)) {
+                std::fprintf(stderr,
+                             "--stress-seconds expects a positive integer\n");
+                return false;
+            }
+            options.stress = true;
         } else {
             std::fprintf(stderr, "Unknown option: %s\n", arg);
             return false;
@@ -182,6 +203,7 @@ int main(int argc, char** argv) {
 
     g_app = std::make_unique<App>();
     g_app->setFrameLimit(options.frameLimit);
+    g_app->setStressMode(options.stress, options.stressSeconds);
     g_app->onInit();
 
     glutDisplayFunc(onDisplay);

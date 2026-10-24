@@ -96,6 +96,25 @@ bool Grid::hasAccess(int x, int z) const {
     return access.x >= 0 && access.z >= 0;
 }
 
+std::vector<Int2> Grid::accessCandidates(int x, int z) const {
+    static const Int2 kOffsets[4] = {
+        {-1, 0}, {1, 0}, {0, -1}, {0, 1},
+    };
+
+    std::vector<Int2> candidates;
+    if (!isRack(x, z)) {
+        return candidates;
+    }
+    for (const Int2& offset : kOffsets) {
+        const int ax = x + offset.x;
+        const int az = z + offset.z;
+        if (inBounds(ax, az) && cellAt(ax, az) == Cell::Aisle) {
+            candidates.push_back(Int2{ax, az});
+        }
+    }
+    return candidates;
+}
+
 float Grid::shelfHeight(int level) const {
     if (level < 0 || level >= levels()) {
         return 0.0f;

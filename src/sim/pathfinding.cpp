@@ -41,12 +41,30 @@ int cellIndex(const Grid& grid, Int2 cell) {
     return cell.z * grid.width() + cell.x;
 }
 
+// Vertical aisles alternate direction: x = 3, 9, 15 run north (decreasing z)
+// and x = 0, 6, 12 run south (increasing z). Cross-aisles and the open right
+// area stay bidirectional. This removes the common head-on deadlock without
+// constraining horizontal moves.
+bool oneWayAllows(const Int2& from, const Int2& to) {
+    if (from.x != to.x) {
+        return true;
+    }
+    if (from.x % 6 == 0) {
+        return to.z > from.z;
+    }
+    if (from.x % 6 == 3) {
+        return to.z < from.z;
+    }
+    return true;
+}
+
 }  // namespace
 
 PathResult findPath(const Grid& grid,
                     Int2 start,
                     Int2 goal,
-                    const std::vector<Int2>& blockedCells) {
+                    const std::vector<Int2>& blockedCells,
+                    bool oneWayAisles) {
     PathResult result;
 
     if (!grid.inBounds(start.x, start.z) || !grid.inBounds(goal.x, goal.z)) {
@@ -115,6 +133,9 @@ PathResult findPath(const Grid& grid,
         for (const Int2& offset : kNeighbours) {
             const Int2 next{currentCell.x + offset.x, currentCell.z + offset.z};
             if (!grid.inBounds(next.x, next.z) || !grid.isDrivable(next.x, next.z)) {
+                continue;
+            }
+            if (oneWayAisles && !oneWayAllows(currentCell, next)) {
                 continue;
             }
 

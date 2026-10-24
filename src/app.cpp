@@ -40,6 +40,23 @@
 
 namespace {
 
+// Loaded robots get first use of the traffic reservations each tick, then
+// robots heading to the bay, then empty robots and parking returns. This keeps
+// a robot that is already carrying a parcel from being stuck behind an empty
+// robot that has no immediate work.
+int trafficPriority(const Robot& robot) {
+    if (robot.carrying) {
+        return 3;
+    }
+    if (robot.state == RobotState::ToBay || robot.state == RobotState::Drop) {
+        return 2;
+    }
+    if (robot.state == RobotState::ToParking) {
+        return 0;
+    }
+    return 1;
+}
+
 // Optional VSync through WGL. GLUT itself does not expose swap interval, so
 // we ask the driver directly. This only affects the frame rate, never the
 // simulation (that is what the fixed-timestep clock is for).
@@ -87,11 +104,21 @@ void App::onInit() {
     initializeRobots();
 
     taskQueue_.reset(cfg::kTaskRandomSeed, sim_.timeSeconds);
-    taskQueue_.setAutoRate(cfg::kTaskAutoRatePerSecond);
+    taskQueue_.setAutoRate(stressMode_ ? cfg::kStressOrderRatePerSecond
+                                       : cfg::kTaskAutoRatePerSecond);
     taskQueue_.setAutoEnabled(cfg::kTaskAutoStartEnabled);
     stats_.reset(sim_.timeSeconds);
-    for (int i = 0; i < cfg::kTaskInitialOrders; ++i) {
+
+    const int initialOrders =
+        stressMode_ ? cfg::kStressRobotCount : cfg::kTaskInitialOrders;
+    for (int i = 0; i < initialOrders; ++i) {
         taskQueue_.enqueueRandomPick(grid_, sim_.timeSeconds);
+    }
+
+    if (stressMode_) {
+        std::printf("[stress] 12 robots, 2 orders/s, %.0f s run\n",
+                    static_cast<double>(stressDurationSeconds_));
+        std::fflush(stdout);
     }
 
     const GLubyte* version = glGetString(GL_VERSION);
@@ -219,31 +246,82 @@ void App::onIdle() {
 void App::updateSimulation(double dt) {
     sim_.timeSeconds += dt;
 
-    for (Robot& robot : sim_.robots) {
+    std::vector<std::size_t> updateOrder(sim_.robots.size());
+    for (std::size_t i = 0; i < updateOrder.size(); ++i) {
+        updateOrder[i] = i;
+    }
+    std::stable_sort(updateOrder.begin(), updateOrder.end(),
+                     [&](std::size_t a, std::size_t b) {
+                         const int pa = trafficPriority(sim_.robots[a]);
+                         const int pb = trafficPriority(sim_.robots[b]);
+                         if (pa != pb) {
+                             return pa > pb;
+                         }
+                         return a < b;
+                     });
+    for (std::size_t index : updateOrder) {
+        Robot& robot = sim_.robots[index];
         const RobotEvent event =
-            updateRobot(robot, grid_, static_cast<float>(dt));
+            updateRobot(robot, grid_, static_cast<float>(dt), &reservations_);
         handleRobotEvent(event);
     }
 
     // Generate and dispatch after robot updates so a robot that just returned
     // to IDLE can receive the next order on the same tick.
-    taskQueue_.update(sim_.timeSeconds, dt, grid_, sim_.robots);
+    taskQueue_.update(sim_.timeSeconds, dt, grid_, sim_.robots, &reservations_);
     stats_.update(sim_.timeSeconds, dt, sim_.robots);
     stats_.maybePrint(sim_.timeSeconds);
+    assertNoOverlaps();
+
+    if (stressMode_ && !stressSummaryLogged_ &&
+        sim_.timeSeconds >= static_cast<double>(stressDurationSeconds_)) {
+        stressSummaryLogged_ = true;
+        std::printf("[stress] completed %.0f s: %d robots, done %d, active %d, "
+                    "pending %d, failed %d, util %.0f%%\n",
+                    sim_.timeSeconds, robotCount_, taskQueue_.doneCount(),
+                    taskQueue_.activeCount(), taskQueue_.pendingCount(),
+                    taskQueue_.failedCount(), stats_.utilization() * 100.0);
+        for (const Robot& robot : sim_.robots) {
+            const Int2 goal = robot.path.empty() ? robot.homeCell
+                                                 : robot.path.back();
+            std::printf("[stress] robot #%d state=%d cell=(%d,%d) next=(%d,%d) "
+                        "goal=(%d,%d) wait=%.1f replans=%d carry=%d task=%d\n",
+                        robot.id, static_cast<int>(robot.state), robot.cell.x,
+                        robot.cell.z, robot.nextCell.x, robot.nextCell.z,
+                        goal.x, goal.z, static_cast<double>(robot.waitTimer),
+                        robot.replanCount, robot.carrying ? 1 : 0,
+                        robot.taskId);
+        }
+        std::fflush(stdout);
+        requestExit();
+    }
 }
 
 void App::initializeRobots() {
     sim_.robots.clear();
-    for (int i = 0; i < cfg::kRobotCount; ++i) {
+    robotCount_ = stressMode_ ? cfg::kStressRobotCount : cfg::kRobotCount;
+
+    for (int i = 0; i < robotCount_; ++i) {
         Robot robot;
-        const Int2 cell{cfg::kRobotSpawnCells[i][0], cfg::kRobotSpawnCells[i][1]};
+        const Int2 cell = stressMode_
+                              ? Int2{cfg::kParkingCells[i][0],
+                                     cfg::kParkingCells[i][1]}
+                              : Int2{cfg::kRobotSpawnCells[i][0],
+                                     cfg::kRobotSpawnCells[i][1]};
         initRobot(robot, i + 1, cell, grid_, 0.0f);
+        robot.homeCell = Int2{cfg::kParkingCells[i][0],
+                              cfg::kParkingCells[i][1]};
         sim_.robots.push_back(robot);
     }
 
-    std::printf("[fleet] %d robots ready at the bottom cross-aisle; "
-                "O toggles auto orders, SPACE queues a manual order\n",
-                cfg::kRobotCount);
+    reservations_.reset(grid_);
+    for (Robot& robot : sim_.robots) {
+        reservations_.seed(robot.id, robot.cell);
+    }
+
+    std::printf("[fleet] %d robots ready; parking block at x=16..19, "
+                "z=8..10; O toggles auto orders, SPACE queues a manual order\n",
+                robotCount_);
     std::fflush(stdout);
 }
 
@@ -264,6 +342,29 @@ void App::handleRobotEvent(const RobotEvent& event) {
             break;
         }
     }
+
+    auto parkIfIdle = [&](Robot* candidate) {
+        if (candidate == nullptr || candidate->state != RobotState::Idle ||
+            candidate->cell == candidate->homeCell) {
+            return;
+        }
+        // With orders waiting, the robot is immediately useful at the bay or
+        // rack access. Parking is for genuinely idle robots, not a mandatory
+        // deadhead after every delivery.
+        if (taskQueue_.pendingCount() > 0) {
+            return;
+        }
+        if (parkRobot(*candidate, grid_, candidate->homeCell, &reservations_)) {
+            std::printf("[park] robot #%d -> parking (%d,%d)\n",
+                        candidate->id, candidate->homeCell.x,
+                        candidate->homeCell.z);
+        } else {
+            std::printf("[park] robot #%d could not reach parking (%d,%d)\n",
+                        candidate->id, candidate->homeCell.x,
+                        candidate->homeCell.z);
+        }
+        std::fflush(stdout);
+    };
 
     switch (event.type) {
         case RobotEventType::None:
@@ -309,6 +410,7 @@ void App::handleRobotEvent(const RobotEvent& event) {
                         event.bayCell.x, event.bayCell.z, event.robotId, battery,
                         taskQueue_.doneCount());
             std::fflush(stdout);
+            parkIfIdle(robot);
             break;
         }
 
@@ -319,6 +421,7 @@ void App::handleRobotEvent(const RobotEvent& event) {
                         robot != nullptr ? robot->cell.x : -1,
                         robot != nullptr ? robot->cell.z : -1);
             std::fflush(stdout);
+            parkIfIdle(robot);
             break;
     }
 }
@@ -725,13 +828,38 @@ void App::setFrameLimit(int frames) {
     frameLimit_ = std::max(0, frames);
 }
 
+void App::setStressMode(bool enabled, int seconds) {
+    stressMode_ = enabled;
+    stressDurationSeconds_ = std::max(1, seconds);
+}
+
+void App::assertNoOverlaps() const {
+#ifndef NDEBUG
+    for (std::size_t i = 0; i < sim_.robots.size(); ++i) {
+        const Robot& a = sim_.robots[i];
+        assert(reservations_.owner(a.cell) == a.id);
+        for (std::size_t j = i + 1; j < sim_.robots.size(); ++j) {
+            const Robot& b = sim_.robots[j];
+            if (a.cell == b.cell) {
+                std::fprintf(stderr,
+                             "[assert] robots #%d and #%d overlap at cell "
+                             "(%d,%d)\n",
+                             a.id, b.id, a.cell.x, a.cell.z);
+                assert(false);
+            }
+        }
+    }
+#endif
+}
+
 void App::logSummary() const {
     const double wallSeconds = firstIdle_ ? 0.0 : nowSeconds() - startTime_;
     const double ratio = wallSeconds > 1e-6 ? sim_.timeSeconds / wallSeconds : 0.0;
     std::printf("[app] closed: wall %.2f s, sim %.2f s (%.2fx real time), %llu ticks, %d frames\n",
                 wallSeconds, sim_.timeSeconds, ratio, stepClock_.ticks(), framesRendered_);
-    std::printf("[app] tasks: done %d, active %d, pending %d, failed %d; "
-                "avg %.1f s, %.1f orders/min, util %.0f%%\n",
+    std::printf("[app] fleet: %d robots%s; tasks: done %d, active %d, pending "
+                "%d, failed %d; avg %.1f s, %.1f orders/min, util %.0f%%\n",
+                robotCount_, stressMode_ ? " (stress)" : "",
                 taskQueue_.doneCount(), taskQueue_.activeCount(),
                 taskQueue_.pendingCount(), taskQueue_.failedCount(),
                 stats_.averageCompletionSeconds(),

@@ -30,4 +30,5 @@ struct PathResult {
 PathResult findPath(const Grid& grid,
                     Int2 start,
                     Int2 goal,
-                    const std::vector<Int2>& blockedCells = {});
+                    const std::vector<Int2>& blockedCells = {},
+                    bool oneWayAisles = false);

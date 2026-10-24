@@ -10,6 +10,8 @@
 #include "math_utils.h"
 #include "sim/grid.h"
 
+class ReservationManager;
+
 enum class RobotState : std::uint8_t {
     Idle,
     ToRack,
@@ -18,7 +20,9 @@ enum class RobotState : std::uint8_t {
     Pick,
     LiftDown,
     ToBay,
+    WaitForBay,
     Drop,
+    ToParking,
     ToCharger,
     Charging,
     Broken,
@@ -70,7 +74,10 @@ struct Robot {
     std::size_t pathIdx = 0;
     Int2 cell{};
     Int2 nextCell{};
+    Int2 homeCell{-1, -1};  // dedicated parking cell
     float waitTimer = 0.0f;
+    int replanCount = 0;
+    bool waiting = false;
 
     // Active task. The access cell is the aisle cell where the robot aligns
     // with the rack. The bay access cell is where it stops before dropping onto
@@ -96,8 +103,21 @@ bool assignPickTask(Robot& robot,
                     int level,
                     Int2 accessCell,
                     Int2 bayAccessCell,
-                    Int2 bayDropCell);
+                    Int2 bayDropCell,
+                    ReservationManager* reservations = nullptr);
+
+// Sends an idle robot to its dedicated parking cell. Returns true when the
+// robot is already there or a route was started.
+bool parkRobot(Robot& robot,
+               const Grid& grid,
+               Int2 homeCell,
+               ReservationManager* reservations = nullptr);
 
 // Advances one fixed simulation tick. Events are returned for inventory,
-// task-queue and visual bookkeeping; the caller owns those mutations.
-RobotEvent updateRobot(Robot& robot, const Grid& grid, float dt);
+// task-queue and visual bookkeeping; the caller owns those mutations. When a
+// reservation manager is supplied, the robot locks the next cell before
+// entering it and waits/replans when that cell is owned by another robot.
+RobotEvent updateRobot(Robot& robot,
+                       const Grid& grid,
+                       float dt,
+                       ReservationManager* reservations = nullptr);

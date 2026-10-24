@@ -17,6 +17,7 @@
 #include "sim/fixed_timestep.h"
 #include "sim/grid.h"
 #include "sim/pathfinding.h"
+#include "sim/reservation.h"
 #include "sim/robot.h"
 #include "sim/stats.h"
 #include "sim/tasks.h"
@@ -63,6 +64,10 @@ public:
     // frames. Zero (the default) means run until the user quits.
     void setFrameLimit(int frames);
 
+    // Phase 8 stress mode: 12 robots, an order every 0.5 s, and a bounded run
+    // (default 300 s) for automated overlap/deadlock verification.
+    void setStressMode(bool enabled, int seconds = cfg::kStressDurationSeconds);
+
     bool exitRequested() const { return exitRequested_; }
 
 private:
@@ -80,6 +85,7 @@ private:
     void updateWindowTitle();
     void renderDebugOverlay() const;
     void setCameraMode(CameraMode mode);
+    void assertNoOverlaps() const;
 
     static double nowSeconds();
 
@@ -93,6 +99,11 @@ private:
     PathResult demoPath_;
     TaskQueue taskQueue_;
     Stats stats_;
+    ReservationManager reservations_;
+    int robotCount_ = cfg::kRobotCount;
+    bool stressMode_ = false;
+    int stressDurationSeconds_ = cfg::kStressDurationSeconds;
+    bool stressSummaryLogged_ = false;
     bool debugOverlay_ = false;
     bool pathOverlay_ = false;
 
