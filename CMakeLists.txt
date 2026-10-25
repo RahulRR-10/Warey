@@ -52,6 +52,7 @@ add_executable(warehouse_twin
     src/sim/robot.cpp
     src/sim/tasks.cpp
     src/sim/stats.cpp
+    src/sim/traffic.cpp
 )
 
 target_include_directories(warehouse_twin PRIVATE
@@ -168,6 +169,7 @@ if(WAREHOUSE_BUILD_TESTS)
         src/sim/robot.cpp
         src/sim/tasks.cpp
         src/sim/stats.cpp
+    src/sim/traffic.cpp
     )
     target_include_directories(tasks_test PRIVATE src)
     set_target_properties(tasks_test PROPERTIES
@@ -189,6 +191,7 @@ if(WAREHOUSE_BUILD_TESTS)
         src/sim/robot.cpp
         src/sim/tasks.cpp
         src/sim/stats.cpp
+    src/sim/traffic.cpp
     )
     target_include_directories(reservation_test PRIVATE src)
     set_target_properties(reservation_test PROPERTIES

@@ -119,9 +119,13 @@ PathResult combineWithFirstStep(Int2 start, const PathResult& tail) {
     return combined;
 }
 
-// Deadlock recovery: first replan around cells owned by other robots. If that
-// fails repeatedly, turn around and drive to a free neighbouring cell, then
-// continue on a fresh route. This is real motion; the robot never teleports.
+// Deadlock recovery with escalating strategies:
+//   1. Replan around stationary obstacles (cheap, preserves route shape).
+//   2. Replan treating ALL other robots as blocked (aggressive avoidance).
+//   3. Back up one cell into a free neighbour and replan from there.
+//   4. Back up and plan via a completely different corridor.
+// The wait timeout is shorter (cfg::kRobotWaitTimeoutSeconds) so robots react
+// faster, but they get more replan attempts (cfg::kRobotMaxReplans = 5).
 bool tryRecoverFromWait(Robot& robot,
                         const Grid& grid,
                         ReservationManager* reservations) {
@@ -140,18 +144,31 @@ bool tryRecoverFromWait(Robot& robot,
     if (robot.nextCell.x >= 0 && robot.nextCell != robot.cell) {
         blocked.push_back(robot.nextCell);
     }
-    const std::vector<Int2> soft = reservations->softCellsFor(robot.id);
+    std::vector<Int2> soft = reservations->softCellsFor(robot.id);
 
+    // Strategy 1-2: replan with escalating blocked sets.
     if (robot.replanCount < cfg::kRobotMaxReplans) {
+        std::vector<Int2> escalatedBlocked = blocked;
+
+        // After the first few failed replans, also block soft cells
+        // (moving robots) so the planner routes around ALL traffic.
+        if (robot.replanCount >= 2) {
+            escalatedBlocked.insert(escalatedBlocked.end(),
+                                     soft.begin(), soft.end());
+            soft.clear();  // all are now hard-blocked
+        }
+
         const PathResult alternative =
-            findRobotPath(grid, robot.cell, goal, blocked, soft);
+            findRobotPath(grid, robot.cell, goal, escalatedBlocked, soft);
         if (alternative.found && !alternative.empty()) {
             const RobotState state = robot.state;
             setPath(robot, grid, alternative, state, reservations);
             ++robot.replanCount;
             robot.waitTimer = 0.0f;
-            std::printf("[traffic] robot #%d replanned around blockage; attempt %d/%d\n",
-                        robot.id, robot.replanCount, cfg::kRobotMaxReplans);
+            std::printf("[traffic] robot #%d replanned (strategy %d); "
+                        "attempt %d/%d\n",
+                        robot.id, robot.replanCount <= 2 ? 1 : 2,
+                        robot.replanCount, cfg::kRobotMaxReplans);
             std::fflush(stdout);
             return true;
         }
@@ -165,20 +182,40 @@ bool tryRecoverFromWait(Robot& robot,
         return false;
     }
 
-    // Replanning did not clear the block. Reverse one cell into a free
-    // neighbour, then plan the original goal again.
+    // Strategy 3-4: back up one cell into a free neighbour, then replan.
     static const Int2 kNeighbours[4] = {
         {0, -1}, {1, 0}, {0, 1}, {-1, 0},
     };
+
+    // Score neighbours: prefer cells further from the blockage.
+    struct BackupCandidate {
+        Int2 cell;
+        int distFromNext;
+    };
+    std::vector<BackupCandidate> candidates;
     for (const Int2& offset : kNeighbours) {
         const Int2 backup{robot.cell.x + offset.x, robot.cell.z + offset.z};
         if (!grid.isDrivable(backup.x, backup.z) ||
             reservations->lockedByOther(backup, robot.id)) {
             continue;
         }
+        const int dist = std::abs(backup.x - robot.nextCell.x) +
+                          std::abs(backup.z - robot.nextCell.z);
+        candidates.push_back(BackupCandidate{backup, dist});
+    }
 
+    // Sort by distance from the contested cell (descending) — move AWAY from
+    // the blockage, not toward it.
+    std::sort(candidates.begin(), candidates.end(),
+              [](const BackupCandidate& a, const BackupCandidate& b) {
+                  return a.distFromNext > b.distFromNext;
+              });
+
+    for (const auto& candidate : candidates) {
+        const Int2 backup = candidate.cell;
         std::vector<Int2> retryBlocked = blocked;
         retryBlocked.push_back(robot.cell);
+
         const PathResult retry =
             findRobotPath(grid, backup, goal, retryBlocked, soft);
         if (!retry.found || retry.empty()) {
@@ -195,15 +232,18 @@ bool tryRecoverFromWait(Robot& robot,
         robot.replanCount = 0;
         robot.waitTimer = 0.0f;
 
-        std::printf("[traffic] robot #%d turning around to back up to "
-                    "(%d,%d) and retry\n",
+        std::printf("[traffic] robot #%d backing up to (%d,%d) and "
+                    "replanning\n",
                     robot.id, backup.x, backup.z);
         std::fflush(stdout);
         return true;
     }
 
+    // All strategies exhausted this cycle. Reset the timer so the traffic
+    // manager and next timeout get another chance.
     robot.waitTimer = 0.0f;
-    std::printf("[traffic] robot #%d blocked with no free backup cell\n",
+    robot.replanCount = 0;
+    std::printf("[traffic] robot #%d blocked; resetting for next cycle\n",
                 robot.id);
     std::fflush(stdout);
     return false;
@@ -237,7 +277,7 @@ bool updateDrive(Robot& robot,
                 robot.waiting = true;
                 robot.speed = 0.0f;
                 robot.waitTimer += dt;
-                if (robot.waitTimer >= 1.5f) {
+                if (robot.waitTimer >= cfg::kRobotMinWaitBeforeReplan) {
                     reservations->setStationary(robot.id, current, true);
                 }
                 tryRecoverFromWait(robot, grid, reservations);

@@ -21,6 +21,7 @@
 #include "sim/robot.h"
 #include "sim/stats.h"
 #include "sim/tasks.h"
+#include "sim/traffic.h"
 
 struct BayDrop {
     Int2 cell{};
@@ -100,6 +101,7 @@ private:
     TaskQueue taskQueue_;
     Stats stats_;
     ReservationManager reservations_;
+    TrafficManager traffic_;
     int robotCount_ = cfg::kRobotCount;
     bool stressMode_ = false;
     int stressDurationSeconds_ = cfg::kStressDurationSeconds;

@@ -321,8 +321,20 @@ inline constexpr float kStatsWindowSeconds = 60.0f;
 // Phase 8 traffic and stress-test configuration. The right-hand open area
 // holds a 4 x 3 block of dedicated parking cells, away from the rack aisles and
 // clear of the conveyor bay.
-inline constexpr float kRobotWaitTimeoutSeconds = 2.0f;
-inline constexpr int kRobotMaxReplans = 2;
+inline constexpr float kRobotWaitTimeoutSeconds = 1.5f;
+inline constexpr int kRobotMaxReplans = 5;
+
+// Cooperative traffic management. Windowed A* uses a time dimension to avoid
+// future conflicts; the priority system resolves deadlocks by having lower-
+// priority robots yield to higher-priority ones.
+inline constexpr int kTrafficWindowSteps = 16;        // time steps for windowed planning
+inline constexpr float kTrafficCongestionRadius = 3;  // cells; robots within this radius are "nearby"
+inline constexpr float kTrafficYieldProbability = 0.7f; // chance a low-priority robot yields
+inline constexpr int kDeadlockDetectionWindow = 180;  // ticks to detect deadlock (3 seconds)
+inline constexpr float kDeadlockTeleportTimeout = 10.0f; // seconds before emergency recovery
+inline constexpr int kTrafficPriorityLevels = 4;      // idle < toRack < toBay < carrying
+inline constexpr float kRobotMinWaitBeforeReplan = 0.5f; // seconds before first replan attempt
+inline constexpr int kTrafficMaxConcurrentAisle = 3;  // max robots in same aisle corridor
 inline constexpr int kStressRobotCount = 12;
 inline constexpr int kParkingCellCount = 12;
 inline constexpr int kParkingCells[kParkingCellCount][2] = {

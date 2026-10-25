@@ -14,6 +14,7 @@
 
 #include "render/draw_utils.h"
 #include "render/robot_model.h"
+#include "sim/traffic.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -247,14 +248,19 @@ void App::onIdle() {
 void App::updateSimulation(double dt) {
     sim_.timeSeconds += dt;
 
+    // Run the cooperative traffic manager before individual robot updates.
+    // This detects deadlock cycles, issues proactive reroutes and marks
+    // robots that should yield this tick.
+    traffic_.update(grid_, sim_.robots, reservations_, static_cast<float>(dt));
+
     std::vector<std::size_t> updateOrder(sim_.robots.size());
     for (std::size_t i = 0; i < updateOrder.size(); ++i) {
         updateOrder[i] = i;
     }
     std::stable_sort(updateOrder.begin(), updateOrder.end(),
                      [&](std::size_t a, std::size_t b) {
-                         const int pa = trafficPriority(sim_.robots[a]);
-                         const int pb = trafficPriority(sim_.robots[b]);
+                         const int pa = traffic_.priority(sim_.robots[a]);
+                         const int pb = traffic_.priority(sim_.robots[b]);
                          if (pa != pb) {
                              return pa > pb;
                          }
@@ -291,6 +297,8 @@ void App::updateSimulation(double dt) {
                     sim_.timeSeconds, robotCount_, taskQueue_.doneCount(),
                     taskQueue_.activeCount(), taskQueue_.pendingCount(),
                     taskQueue_.failedCount(), stats_.utilization() * 100.0);
+        std::printf("[stress] traffic: %d deadlocks resolved, %d proactive reroutes\n",
+                    traffic_.deadlocksResolved(), traffic_.proactiveReroutes());
         for (const Robot& robot : sim_.robots) {
             const Int2 goal = robot.path.empty() ? robot.homeCell
                                                  : robot.path.back();
@@ -328,6 +336,7 @@ void App::initializeRobots() {
     for (Robot& robot : sim_.robots) {
         reservations_.seed(robot.id, robot.cell);
     }
+    traffic_.reset(grid_, robotCount_);
 
     std::printf("[fleet] %d robots ready; parking block at x=16..19, "
                 "z=8..10; O toggles auto orders, SPACE queues a manual order\n",
