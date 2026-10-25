@@ -79,6 +79,18 @@ set_target_properties(warehouse_twin PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 
+# Automatically copy the compiled executable to both build/Release/ and project root
+# so whichever path the user or scripts launch, they run the latest binary.
+add_custom_command(TARGET warehouse_twin POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/Release"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:warehouse_twin>
+        "${CMAKE_BINARY_DIR}/Release/$<TARGET_FILE_NAME:warehouse_twin>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:warehouse_twin>
+        "${CMAKE_SOURCE_DIR}/$<TARGET_FILE_NAME:warehouse_twin>"
+)
+
 if(WIN32)
     target_compile_definitions(warehouse_twin PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 endif()

@@ -116,6 +116,7 @@ private:
     int viewportHeight_ = cfg::kWindowHeight;
 
     double lastFrameTime_ = 0.0;
+    double lastFrameDelta_ = 0.016;
     double fpsWindowStart_ = 0.0;
     double startTime_ = 0.0;
     int fpsFrames_ = 0;

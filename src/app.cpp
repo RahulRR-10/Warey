@@ -175,31 +175,12 @@ void App::setupGL() {
     glShadeModel(GL_SMOOTH);
     glEnable(GL_MULTISAMPLE);
 
-    // Temporary warehouse lighting. Phase 9 replaces this with LightManager
-    // (camera-relative light setup, headlights, beacons, emergency mode).
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
-    glEnable(GL_LIGHTING);
-    glEnable(GL_LIGHT0);
-    glLightfv(GL_LIGHT0, GL_POSITION, cfg::kKeyLightPosition);
-    glLightfv(GL_LIGHT0, GL_DIFFUSE, cfg::kKeyLightDiffuse);
-    glEnable(GL_LIGHT1);
-    glLightfv(GL_LIGHT1, GL_POSITION, cfg::kFillLightPosition);
-    glLightfv(GL_LIGHT1, GL_DIFFUSE, cfg::kFillLightDiffuse);
-    glLightModelfv(GL_LIGHT_MODEL_AMBIENT, cfg::kAmbientLight);
-
-    // Specular highlights are added after texturing, so the diffuse texture
-    // is not washed out by the highlight (OpenGL 1.2 separate specular).
-    glLightModeli(GL_LIGHT_MODEL_COLOR_CONTROL, GL_SEPARATE_SPECULAR_COLOR);
-    glMaterialfv(GL_FRONT, GL_SPECULAR, cfg::kMaterialSpecular);
-    glMaterialf(GL_FRONT, GL_SHININESS, cfg::kMaterialShininess);
+    // Phase 9 lighting manager: key light, center light, headlights and materials
+    lighting_.initGL();
 
     // Textures modulate the lit surface colour. TextureManager::bind() sets
     // this again per texture, but setting it once makes the default explicit.
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-
-    glEnable(GL_COLOR_MATERIAL);
-    glColorMaterial(GL_FRONT, GL_AMBIENT_AND_DIFFUSE);
 }
 
 void App::onReshape(int width, int height) {
@@ -229,6 +210,7 @@ void App::onIdle() {
 
     double frameDelta = now - lastFrameTime_;
     lastFrameTime_ = now;
+    lastFrameDelta_ = frameDelta;
 
     // FixedTimestep also rejects negative deltas and clamps stalls.
     const int steps = stepClock_.advance(frameDelta);
@@ -268,8 +250,9 @@ void App::updateSimulation(double dt) {
                      });
     for (std::size_t index : updateOrder) {
         Robot& robot = sim_.robots[index];
+        const float beaconMult = lighting_.emergencyMode() ? 3.0f : 1.0f;
         const RobotEvent event =
-            updateRobot(robot, grid_, static_cast<float>(dt), &reservations_);
+            updateRobot(robot, grid_, static_cast<float>(dt), &reservations_, beaconMult);
         handleRobotEvent(event);
     }
 
@@ -650,19 +633,40 @@ void App::onDisplay() {
     // Camera::apply() sets viewport, projection and view for this frame.
     camera_.apply(viewportWidth_, viewportHeight_);
 
-    // Opaque static geometry, inventory boxes and animated belts first; the
-    // alpha-blended floor decals go last so depth testing hides them behind
-    // racks and boxes.
+    // Phase 9: Apply lighting relative to the camera view
+    lighting_.apply(camera_.currentEye(), sim_.robots, lastFrameDelta_);
+
+    // Opaque static geometry, light fixtures, inventory boxes and animated belts
     environment_.renderStatic();
+    environment_.renderLightFixtures(grid_, lighting_.ceilingLights(), lighting_.emergencyMode());
     environment_.renderInventory(grid_, textures_);
     renderDroppedBoxes();
     environment_.renderAnimated(textures_, sim_.timeSeconds);
     environment_.renderDecals(grid_, textures_);
     renderPathOverlay();
-    for (const Robot& robot : sim_.robots) {
-        drawRobot(robot, textures_);
+
+    // Phase 10: 3D floor selection ring under the selected robot
+    const int selectedIdx = camera_.selectedRobotIndex();
+    if (selectedIdx >= 0 && selectedIdx < static_cast<int>(sim_.robots.size())) {
+        hud_.renderSelectionRing(sim_.robots[selectedIdx], sim_.timeSeconds);
+    }
+
+    // Phase 10: Draw robots (skipping chassis if in POV mode for selected robot)
+    for (std::size_t i = 0; i < sim_.robots.size(); ++i) {
+        const bool isPovSelected = (camera_.mode() == CameraMode::RobotPOV &&
+                                    static_cast<int>(i) == selectedIdx);
+        drawRobot(sim_.robots[i], textures_, isPovSelected);
     }
     renderDebugOverlay();
+
+    // Phase 10: Minimap inset & status HUD
+    if (hud_.minimapEnabled()) {
+        hud_.renderMinimap(viewportWidth_, viewportHeight_, grid_, sim_.robots,
+                           selectedIdx, sim_.timeSeconds);
+    }
+    hud_.renderStatusHUD(viewportWidth_, viewportHeight_, camera_.modeName(),
+                         selectedIdx, sim_.robots, lighting_.ceilingLights(),
+                         lighting_.emergencyMode());
 
     glutSwapBuffers();
 
@@ -697,14 +701,18 @@ void App::onDisplay() {
 void App::updateWindowTitle() {
     char title[256];
     const char* pathTag = pathOverlay_ ? " | Path" : "";
+    const char* emergTag = lighting_.emergencyMode() ? " | [EMERGENCY]" : "";
+    const char* ceilTag = !lighting_.ceilingLights() ? " | Lights OFF" : "";
     std::snprintf(title, sizeof(title),
-                  "%s | %.0f FPS | sim %.1f s | tick %llu | %s%s",
+                  "%s | %.0f FPS | sim %.1f s | %s (R#%d)%s%s%s",
                   cfg::kWindowTitle,
                   fps_,
                   sim_.timeSeconds,
-                  stepClock_.ticks(),
                   camera_.modeName(),
-                  pathTag);
+                  camera_.selectedRobotIndex() + 1,
+                  pathTag,
+                  ceilTag,
+                  emergTag);
     glutSetWindowTitle(title);
 }
 
@@ -721,8 +729,39 @@ void App::onKeyboard(unsigned char key) {
         case '1':
             setCameraMode(CameraMode::Overview);
             break;
+        case '2':
+            setCameraMode(CameraMode::RobotPOV);
+            break;
+        case '3':
+            setCameraMode(CameraMode::Chase);
+            break;
         case '4':
             setCameraMode(CameraMode::FreeFly);
+            break;
+        case '5':
+            setCameraMode(CameraMode::Flythrough);
+            break;
+        case '\t':
+            camera_.cycleSelectedRobot(shift, static_cast<int>(sim_.robots.size()));
+            std::printf("[app] selected robot #%d\n", camera_.selectedRobotIndex() + 1);
+            std::fflush(stdout);
+            updateWindowTitle();
+            break;
+        case 'l':
+        case 'L':
+            lighting_.toggleCeilingLights();
+            updateWindowTitle();
+            break;
+        case 'e':
+        case 'E':
+            lighting_.toggleEmergencyMode();
+            updateWindowTitle();
+            break;
+        case 'm':
+        case 'M':
+            hud_.toggleMinimap();
+            std::printf("[hud] minimap %s\n", hud_.minimapEnabled() ? "ON" : "OFF");
+            std::fflush(stdout);
             break;
         case 'd':
         case 'D':
