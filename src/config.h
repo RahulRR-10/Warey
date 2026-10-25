@@ -195,6 +195,26 @@ inline constexpr float kConveyorRailHeight = 0.10f;
 inline constexpr float kConveyorRailThickness = 0.08f;
 inline constexpr float kConveyorLegSize = 0.08f;
 
+// Outbound logistics & Delivery Trucks (3 Dock Bays)
+inline constexpr float kConveyorBeltSpeedMps = 1.35f;  // m/s package speed on rollers
+inline constexpr float kDockPortalMinZ = 2.40f;
+inline constexpr float kDockPortalMaxZ = 14.10f;
+inline constexpr float kDockPortalHeight = 3.80f;
+inline constexpr float kDockCollectorX = 36.60f; // Transfer threshold into truck
+inline constexpr float kTruckDockX = 37.40f;     // Parked position X
+inline constexpr float kTruckDepartSpeed = 5.5f; // m/s forward acceleration
+inline constexpr float kTruckReverseSpeed = 3.5f;// m/s reversing speed
+inline constexpr float kTruckMaxX = 66.0f;       // Distance before turn-around
+inline constexpr int   kTruckBoxCapacity = 6;    // Boxes before auto-dispatch
+inline constexpr int   kTruckCount = 3;
+inline constexpr float kTruckBayZ[kTruckCount] = {4.50f, 8.25f, 12.00f};
+inline constexpr float kTruckCabColors[kTruckCount][3] = {
+    {0.85f, 0.12f, 0.15f}, // Bay 1: Metallic Crimson Red
+    {0.08f, 0.38f, 0.88f}, // Bay 2: Metallic Cobalt Blue
+    {0.08f, 0.62f, 0.32f}, // Bay 3: Metallic Emerald Green
+};
+inline constexpr int   kTruckInitialNumbers[kTruckCount] = {101, 102, 103};
+
 inline constexpr int kPalletCount = 4;
 inline constexpr float kPalletPositions[kPalletCount][2] = {
     {29.25f, 13.50f},
@@ -544,9 +564,14 @@ enum MenuAction : int {
     kMenuCamChase,
     kMenuCamFreeFly,
     kMenuCamFlythrough,
+    kMenuCamDock,
     kMenuCycleRobot,
     kMenuCycleRobotBack,
     kMenuDispatchOrder,
+    kMenuDispatchRush,
+    kMenuDispatchRestock,
+    kMenuDispatchBatch,
+    kMenuDispatchTruck,
     kMenuToggleAutoOrders,
     kMenuToggleBreak,
     kMenuToggleMinimap,

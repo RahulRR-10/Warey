@@ -21,20 +21,31 @@ int computePriority(const Robot& robot) {
     if (robot.state == RobotState::Broken) {
         return -1;
     }
+    if (robot.isRush) {
+        return 10;  // VIP priority: rush order preempts all normal traffic
+    }
     if (robot.carrying) {
-        return 4;  // highest: carrying parcel, deliver ASAP
+        return 4;  // highest standard: carrying parcel, deliver ASAP
     }
     switch (robot.state) {
         case RobotState::ToBay:
         case RobotState::Drop:
         case RobotState::WaitForBay:
-            return 3;  // heading to or at drop-off
+        case RobotState::ToRackRestock:
+        case RobotState::AlignRestock:
+        case RobotState::LiftUpRestock:
+        case RobotState::DropRack:
+            return 3;  // heading to or at delivery/storage
         case RobotState::ToRack:
         case RobotState::Align:
         case RobotState::LiftUp:
         case RobotState::Pick:
         case RobotState::LiftDown:
-            return 2;  // active pick task
+        case RobotState::ToInboundBay:
+        case RobotState::PickBay:
+        case RobotState::WaitForRack:
+        case RobotState::LiftDownRestock:
+            return 2;  // active retrieval/restock task
         case RobotState::ToParking:
             return 0;  // returning to park
         case RobotState::Idle:

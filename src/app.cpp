@@ -46,10 +46,14 @@ namespace {
 // a robot that is already carrying a parcel from being stuck behind an empty
 // robot that has no immediate work.
 int trafficPriority(const Robot& robot) {
+    if (robot.isRush) {
+        return 10;
+    }
     if (robot.carrying) {
         return 3;
     }
-    if (robot.state == RobotState::ToBay || robot.state == RobotState::Drop) {
+    if (robot.state == RobotState::ToBay || robot.state == RobotState::Drop ||
+        robot.state == RobotState::ToRackRestock || robot.state == RobotState::DropRack) {
         return 2;
     }
     if (robot.state == RobotState::ToParking) {
@@ -87,7 +91,22 @@ void menuCallback(int option) {
 }  // namespace
 
 App::App()
-    : stepClock_(cfg::kSimDt, cfg::kMaxFrameDelta, cfg::kMaxSimStepsPerFrame) {}
+    : stepClock_(cfg::kSimDt, cfg::kMaxFrameDelta, cfg::kMaxSimStepsPerFrame) {
+    sim_.trucks.resize(cfg::kTruckCount);
+    for (int i = 0; i < cfg::kTruckCount; ++i) {
+        sim_.trucks[i].state = TruckState::Docked;
+        sim_.trucks[i].posX = cfg::kTruckDockX;
+        sim_.trucks[i].posY = 0.0f;
+        sim_.trucks[i].posZ = cfg::kTruckBayZ[i];
+        sim_.trucks[i].doorAngle = 1.0f;
+        sim_.trucks[i].stateTimer = 0.0f;
+        sim_.trucks[i].truckNumber = cfg::kTruckInitialNumbers[i];
+        sim_.trucks[i].bayIndex = i;
+        sim_.trucks[i].cabColor[0] = cfg::kTruckCabColors[i][0];
+        sim_.trucks[i].cabColor[1] = cfg::kTruckCabColors[i][1];
+        sim_.trucks[i].cabColor[2] = cfg::kTruckCabColors[i][2];
+    }
+}
 
 double App::nowSeconds() {
     using Clock = std::chrono::steady_clock;
@@ -172,6 +191,9 @@ void App::onInit() {
 
     // Phase 14: Initialize visual effects (procedural glow textures, dust motes)
     effects_.initGL();
+
+    // Dedicated GLSL Automotive & Chrome Truck Shader
+    truckShader_.init();
 
     logEvent(EventSeverity::Info, "DIGITAL TWIN supervisor initialized");
     logEvent(EventSeverity::Success, "Fleet online: 6 shuttle robots operational");
@@ -299,6 +321,9 @@ void App::updateSimulation(double dt) {
     // Phase 14: Update dust motes, dynamic sparks and broken robot effects
     effects_.update(static_cast<float>(dt), sim_.robots);
 
+    // Logistics: Conveyor package transport & Delivery Truck loading/departure
+    updateConveyorAndTruck(dt);
+
     if (taskQueue_.pendingCount() == 0) {
         for (Robot& robot : sim_.robots) {
             if (robot.state == RobotState::Idle && robot.taskId < 0 &&
@@ -390,6 +415,49 @@ void App::enqueueManualOrder() {
     }
 }
 
+void App::enqueueRushOrder() {
+    const int taskId = taskQueue_.enqueueRushPick(grid_, sim_.timeSeconds, true);
+    if (taskId < 0) {
+        std::printf("[orders] VIP rush order rejected: no unreserved slot\n");
+        std::fflush(stdout);
+        logEvent(EventSeverity::Warning, "VIP rush order rejected: no available slot");
+    } else {
+        char msg[96];
+        std::snprintf(msg, sizeof(msg), "⚡ VIP RUSH ORDER #%d DISPATCHED (25s SLA)!", taskId);
+        logEvent(EventSeverity::Alert, msg);
+    }
+}
+
+void App::enqueueInboundRestock() {
+    static int s_variantCycle = 0;
+    static const std::uint8_t kRestockVariants[3] = {5, 4, 6};
+    const std::uint8_t v = kRestockVariants[(s_variantCycle++) % 3];
+
+    const int taskId = taskQueue_.enqueueInboundRestock(grid_, sim_.timeSeconds, v, true);
+    if (taskId < 0) {
+        std::printf("[orders] Inbound restock rejected: all rack slots occupied\n");
+        std::fflush(stdout);
+        logEvent(EventSeverity::Warning, "Inbound restock rejected: all rack slots occupied");
+    } else {
+        char msg[96];
+        std::snprintf(msg, sizeof(msg), "INBOUND RESTOCK #%d: Freight arrived -> Rack Put-Away", taskId);
+        logEvent(EventSeverity::Info, msg);
+    }
+}
+
+void App::enqueueBatchOrder() {
+    const int orderId = taskQueue_.enqueueBatchOrder(grid_, sim_.timeSeconds, 2, true);
+    if (orderId < 0) {
+        std::printf("[orders] Batch order rejected: insufficient inventory slots\n");
+        std::fflush(stdout);
+        logEvent(EventSeverity::Warning, "Batch order rejected: insufficient inventory slots");
+    } else {
+        char msg[96];
+        std::snprintf(msg, sizeof(msg), "BATCH ORDER #%d: 2 items dispatched for Bay Consolidation", orderId);
+        logEvent(EventSeverity::Info, msg);
+    }
+}
+
 void App::handleRobotEvent(const RobotEvent& event) {
     Robot* robot = nullptr;
     for (Robot& candidate : sim_.robots) {
@@ -464,6 +532,17 @@ void App::handleRobotEvent(const RobotEvent& event) {
                 sim_.bayDrops.erase(sim_.bayDrops.begin());
             }
 
+            // Spawn moving conveyor package gliding down the roller lanes to the dock
+            ConveyorBox cbox;
+            cbox.id = event.taskId;
+            cbox.variant = event.variant;
+            cbox.posX = bayPos.x;
+            cbox.posY = cfg::kConveyorBeltY + 0.5f * cfg::kBoxSize[1];
+            cbox.posZ = bayPos.z;
+            cbox.speed = cfg::kConveyorBeltSpeedMps;
+            cbox.loaded = false;
+            sim_.conveyorBoxes.push_back(cbox);
+
             const Task* task =
                 taskQueue_.onCompleted(event.taskId, sim_.timeSeconds);
             if (task != nullptr) {
@@ -485,6 +564,26 @@ void App::handleRobotEvent(const RobotEvent& event) {
                           event.robotId, event.taskId, event.bayCell.x, event.bayCell.z);
             logEvent(EventSeverity::Success, evBuf);
 
+            if (task != nullptr && task->type == TaskType::BatchPick) {
+                int completedItems = 0;
+                for (const Task& t : taskQueue_.tasks()) {
+                    if (t.orderId == task->orderId && t.status == TaskStatus::Done) {
+                        ++completedItems;
+                    }
+                }
+                if (completedItems >= task->totalItems) {
+                    char batchMsg[96];
+                    std::snprintf(batchMsg, sizeof(batchMsg), "Order #%d BATCH CONSOLIDATED (%d/%d items)! Ready for freight.",
+                                  task->orderId, completedItems, task->totalItems);
+                    logEvent(EventSeverity::Success, batchMsg);
+                } else {
+                    char batchMsg[96];
+                    std::snprintf(batchMsg, sizeof(batchMsg), "Order #%d Consolidation: Item %d/%d at Bay. Awaiting remaining...",
+                                  task->orderId, task->itemIndex, task->totalItems);
+                    logEvent(EventSeverity::Info, batchMsg);
+                }
+            }
+
             if (robot != nullptr && robot->battery < cfg::kRobotLowBatteryThreshold) {
                 const Int2 charger = findNearestFreeCharger(*robot, grid_, sim_.robots, &reservations_);
                 if (charger.x >= 0) {
@@ -493,6 +592,52 @@ void App::handleRobotEvent(const RobotEvent& event) {
                     std::snprintf(msg, sizeof(msg), "Robot #%d LOW BATTERY (%.0f%%) -> heading to charger (%d,%d)",
                                   robot->id, robot->battery * 100.0f, charger.x, charger.z);
                     logEvent(EventSeverity::Warning, msg);
+                }
+            } else {
+                parkIfIdle(robot);
+            }
+            break;
+        }
+
+        case RobotEventType::InboundPicked: {
+            const Vec3 bayPos = grid_.cellCenter(event.bayCell.x, event.bayCell.z);
+            audio_.playPick(bayPos);
+            effects_.triggerPickSparks(bayPos);
+            if (taskQueue_.findTask(event.taskId) != nullptr) {
+                taskQueue_.onPicked(event.taskId, grid_, sim_.timeSeconds);
+            }
+            char evBuf[96];
+            std::snprintf(evBuf, sizeof(evBuf), "Robot #%d picked inbound crate at Bay (%d,%d)",
+                          event.robotId, event.bayCell.x, event.bayCell.z);
+            logEvent(EventSeverity::Info, evBuf);
+            break;
+        }
+
+        case RobotEventType::Restocked: {
+            const Vec3 slotPos = grid_.slotCenter(event.rackCell.x, event.rackCell.z, event.rackLevel);
+            audio_.playDrop(slotPos);
+            effects_.triggerDropDust(slotPos);
+
+            Slot& slot = grid_.slot(event.rackCell.x, event.rackCell.z, event.rackLevel);
+            slot.occupied = true;
+            slot.variant = event.variant;
+            slot.reserved = false;
+
+            const Task* task = taskQueue_.onCompleted(event.taskId, sim_.timeSeconds);
+            if (task != nullptr) {
+                stats_.recordCompletion(*task);
+            }
+
+            char evBuf[96];
+            std::snprintf(evBuf, sizeof(evBuf), "Robot #%d RESTOCKED Rack (%d,%d,L%d) with variant %u",
+                          event.robotId, event.rackCell.x, event.rackCell.z, event.rackLevel,
+                          static_cast<unsigned>(event.variant));
+            logEvent(EventSeverity::Success, evBuf);
+
+            if (robot != nullptr && robot->battery < cfg::kRobotLowBatteryThreshold) {
+                const Int2 charger = findNearestFreeCharger(*robot, grid_, sim_.robots, &reservations_);
+                if (charger.x >= 0) {
+                    sendRobotToCharger(*robot, grid_, charger, &reservations_);
                 }
             } else {
                 parkIfIdle(robot);
@@ -531,37 +676,560 @@ void App::handleRobotEvent(const RobotEvent& event) {
 }
 
 void App::renderDroppedBoxes() const {
-    if (sim_.bayDrops.empty()) {
+    // Dynamic conveyor transport is now rendered continuously by renderConveyorBoxes().
+}
+
+void App::renderConveyorBoxes() const {
+    if (sim_.conveyorBoxes.empty()) {
         return;
     }
 
-    static const TextureId kVariants[3] = {
-        TextureId::BoxCardboardA,
-        TextureId::BoxCardboardB,
-        TextureId::BoxCardboardC,
-    };
-
-    for (std::size_t i = 0; i < sim_.bayDrops.size(); ++i) {
-        const BayDrop& drop = sim_.bayDrops[i];
-        const Vec3 base = grid_.cellCenter(drop.cell.x, drop.cell.z);
-        const int slot = static_cast<int>(i) % cfg::kBayDropVisualLimit;
-        const int column = slot % 3;
-        const int row = slot / 3;
-        const Vec3 center{
-            base.x + static_cast<float>(column - 1) * 0.65f,
-            cfg::kConveyorBeltY + 0.5f * cfg::kBoxSize[1] +
-                static_cast<float>(row) * (cfg::kBoxSize[1] + 0.01f),
-            base.z,
-        };
-
-        const int variant = static_cast<int>(drop.variant) % 3;
-        textures_.bind(kVariants[variant]);
+    LightManager::applyCardboardMaterial();
+    for (const ConveyorBox& box : sim_.conveyorBoxes) {
+        textures_.bind(getBoxTextureId(box.variant));
         glColor3f(1.0f, 1.0f, 1.0f);
-        drawTexturedBox(center,
-                        {cfg::kBoxSize[0], cfg::kBoxSize[1], cfg::kBoxSize[2]},
+        drawTexturedBox(Vec3{box.posX, box.posY, box.posZ},
+                        Vec3{cfg::kBoxSize[0], cfg::kBoxSize[1], cfg::kBoxSize[2]},
                         cfg::kPropMetersPerRepeat);
         textures_.unbind();
     }
+    LightManager::applyDefaultMaterial();
+}
+
+void App::renderDeliveryTrucks() const {
+    for (const DeliveryTruck& truck : sim_.trucks) {
+        renderDeliveryTruck(truck);
+    }
+}
+
+void App::renderDeliveryTruck(const DeliveryTruck& truck) const {
+    if (truck.state == TruckState::Away) {
+        return;
+    }
+
+    const float posX = truck.posX;
+    const float posZ = truck.posZ;
+    const float trailerLen = 6.40f;
+    const float trailerWidth = 2.60f;
+    const float trailerHeight = 3.10f;
+    const float bedY = 0.70f;
+    const float roofY = bedY + trailerHeight;
+
+    const bool brakingOrReversing = (truck.state == TruckState::Approaching ||
+                                     truck.state == TruckState::Docked);
+
+    glPushMatrix();
+
+    // Bind custom GLSL Truck Shader (falls back seamlessly to fixed-function if unavailable)
+    const bool useShader = truckShader_.isAvailable();
+    if (useShader) {
+        truckShader_.bind();
+        truckShader_.setTime(static_cast<float>(sim_.timeSeconds));
+        truckShader_.setBraking(brakingOrReversing ? 1.0f : 0.2f);
+        truckShader_.setReversing(truck.state == TruckState::Approaching ? 1.0f : 0.0f);
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. CARGO TRAILER BODY (Corrugated Extruded Aluminum & Steel Bed)
+    // -------------------------------------------------------------------------
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::TrailerAluminum);
+        truckShader_.setUseTexture(true);
+        truckShader_.setCustomColor(0.85f, 0.88f, 0.92f, 1.0f);
+    }
+    textures_.bind(TextureId::WallCorrugated);
+    LightManager::applySteelMaterial();
+
+    // North side wall
+    drawTexturedBox(
+        Vec3{posX + 0.5f * trailerLen, 0.5f * (bedY + roofY), posZ - 0.5f * trailerWidth},
+        Vec3{trailerLen, trailerHeight, 0.12f},
+        cfg::kPropMetersPerRepeat);
+
+    // South side wall
+    drawTexturedBox(
+        Vec3{posX + 0.5f * trailerLen, 0.5f * (bedY + roofY), posZ + 0.5f * trailerWidth},
+        Vec3{trailerLen, trailerHeight, 0.12f},
+        cfg::kPropMetersPerRepeat);
+
+    // Roof
+    drawTexturedBox(
+        Vec3{posX + 0.5f * trailerLen, roofY, posZ},
+        Vec3{trailerLen, 0.10f, trailerWidth},
+        cfg::kPropMetersPerRepeat);
+
+    // Front bulkhead
+    drawTexturedBox(
+        Vec3{posX + trailerLen, 0.5f * (bedY + roofY), posZ},
+        Vec3{0.12f, trailerHeight, trailerWidth},
+        cfg::kPropMetersPerRepeat);
+    textures_.unbind();
+
+    // Cargo bed floor (Dark Industrial Diamond-Plate Steel)
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::CargoFloor);
+        truckShader_.setUseTexture(true);
+        truckShader_.setCustomColor(0.24f, 0.26f, 0.28f, 1.0f);
+    }
+    textures_.bind(TextureId::RackSteel);
+    drawTexturedBox(
+        Vec3{posX + 0.5f * trailerLen, bedY - 0.05f, posZ},
+        Vec3{trailerLen, 0.10f, trailerWidth},
+        cfg::kRackMetersPerRepeat);
+    textures_.unbind();
+
+    // Rear dock entrance hazard safety threshold plate
+    textures_.bind(TextureId::FloorHazard);
+    drawTexturedBox(
+        Vec3{posX + 0.16f, bedY + 0.01f, posZ},
+        Vec3{0.32f, 0.02f, trailerWidth - 0.12f},
+        cfg::kHazardMetersPerRepeat);
+    textures_.unbind();
+
+    // Interior tie-down E-Track steel rails along inside walls (yellow safety steel)
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::Chrome);
+        truckShader_.setUseTexture(false);
+        truckShader_.setCustomColor(0.92f, 0.78f, 0.15f, 1.0f);
+    }
+    drawTexturedBox(Vec3{posX + 0.5f * trailerLen, 1.40f, posZ - 0.5f * trailerWidth + 0.08f},
+                    Vec3{trailerLen - 0.3f, 0.08f, 0.04f}, cfg::kPropMetersPerRepeat);
+    drawTexturedBox(Vec3{posX + 0.5f * trailerLen, 1.40f, posZ + 0.5f * trailerWidth - 0.08f},
+                    Vec3{trailerLen - 0.3f, 0.08f, 0.04f}, cfg::kPropMetersPerRepeat);
+    drawTexturedBox(Vec3{posX + 0.5f * trailerLen, 2.10f, posZ - 0.5f * trailerWidth + 0.08f},
+                    Vec3{trailerLen - 0.3f, 0.08f, 0.04f}, cfg::kPropMetersPerRepeat);
+    drawTexturedBox(Vec3{posX + 0.5f * trailerLen, 2.10f, posZ + 0.5f * trailerWidth - 0.08f},
+                    Vec3{trailerLen - 0.3f, 0.08f, 0.04f}, cfg::kPropMetersPerRepeat);
+
+    // Interior ceiling worklight strip
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::Emissive);
+        truckShader_.setUseTexture(false);
+        truckShader_.setCustomColor(1.0f, 0.98f, 0.90f, 1.0f);
+    }
+    drawTexturedBox(Vec3{posX + 0.5f * trailerLen, roofY - 0.05f, posZ},
+                    Vec3{trailerLen - 1.2f, 0.06f, 0.22f}, cfg::kPropMetersPerRepeat);
+
+    // Rear roll-up door (corrugated hazard shutter)
+    if (truck.doorAngle < 0.98f) {
+        const float closedHeight = (1.0f - truck.doorAngle) * trailerHeight;
+        const float doorCenterY = roofY - 0.5f * closedHeight;
+        if (useShader) {
+            truckShader_.setMaterial(TruckMaterial::TrailerAluminum);
+            truckShader_.setUseTexture(true);
+            truckShader_.setCustomColor(0.96f, 0.88f, 0.22f, 1.0f);
+        }
+        textures_.bind(TextureId::FloorHazard);
+        drawTexturedBox(
+            Vec3{posX, doorCenterY, posZ},
+            Vec3{0.08f, closedHeight, trailerWidth - 0.20f},
+            cfg::kHazardMetersPerRepeat);
+        textures_.unbind();
+    }
+
+    // Rear heavy dock bumpers (Rubber)
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::Rubber);
+        truckShader_.setUseTexture(false);
+        truckShader_.setCustomColor(0.12f, 0.12f, 0.14f, 1.0f);
+    }
+    textures_.bind(TextureId::RackSteel);
+    drawTexturedBox(
+        Vec3{posX - 0.08f, bedY + 0.35f, posZ - 0.5f * trailerWidth - 0.05f},
+        Vec3{0.16f, 0.80f, 0.18f},
+        cfg::kPropMetersPerRepeat);
+    drawTexturedBox(
+        Vec3{posX - 0.08f, bedY + 0.35f, posZ + 0.5f * trailerWidth + 0.05f},
+        Vec3{0.16f, 0.80f, 0.18f},
+        cfg::kPropMetersPerRepeat);
+
+    // Chassis frame rails
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::TrailerAluminum);
+        truckShader_.setUseTexture(true);
+        truckShader_.setCustomColor(0.35f, 0.38f, 0.42f, 1.0f);
+    }
+    drawTexturedBox(
+        Vec3{posX + 0.5f * trailerLen, 0.45f, posZ - 0.65f},
+        Vec3{trailerLen, 0.22f, 0.16f},
+        cfg::kRackMetersPerRepeat);
+    drawTexturedBox(
+        Vec3{posX + 0.5f * trailerLen, 0.45f, posZ + 0.65f},
+        Vec3{trailerLen, 0.22f, 0.16f},
+        cfg::kRackMetersPerRepeat);
+
+    // -------------------------------------------------------------------------
+    // 2. PACKAGES INSIDE THE TRAILER CARGO BED (Textured Cardboard)
+    // -------------------------------------------------------------------------
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::Default);
+        truckShader_.setUseTexture(true);
+        truckShader_.setCustomColor(1.0f, 1.0f, 1.0f, 0.0f);
+    }
+    LightManager::applyCardboardMaterial();
+    for (std::size_t i = 0; i < truck.cargoVariants.size(); ++i) {
+        const int row = static_cast<int>(i) / 2;
+        const int col = static_cast<int>(i) % 2;
+        const float bx = posX + 0.70f + static_cast<float>(row) * (cfg::kBoxSize[0] + 0.15f);
+        const float by = bedY + 0.5f * cfg::kBoxSize[1];
+        const float bz = posZ + (col == 0 ? -0.50f : 0.50f);
+
+        textures_.bind(getBoxTextureId(truck.cargoVariants[i]));
+        glColor3f(1.0f, 1.0f, 1.0f);
+        drawTexturedBox(Vec3{bx, by, bz},
+                        Vec3{cfg::kBoxSize[0], cfg::kBoxSize[1], cfg::kBoxSize[2]},
+                        cfg::kPropMetersPerRepeat);
+        textures_.unbind();
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. TRACTOR CABIN (Automotive Clearcoat Metallic Paint & Chrome)
+    // -------------------------------------------------------------------------
+    const float cabLen = 3.40f;
+    const float cabStartX = posX + trailerLen;
+    const float cabCenterX = cabStartX + 0.5f * cabLen;
+    const float cabWidth = 2.50f;
+    const float cabHeight = 2.80f;
+    const float cabCenterY = 0.5f * (0.50f + 0.50f + cabHeight);
+
+    // Cab main body: Automotive clearcoat metallic with truck's individual cabColor
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::Paint);
+        truckShader_.setUseTexture(false);
+        truckShader_.setCustomColor(truck.cabColor[0], truck.cabColor[1], truck.cabColor[2], 1.0f);
+    }
+    LightManager::applyGlossyPaintMaterial();
+    glColor3fv(truck.cabColor);
+    glDisable(GL_TEXTURE_2D);
+    drawTexturedBox(Vec3{cabCenterX, cabCenterY, posZ},
+                    Vec3{cabLen, cabHeight, cabWidth},
+                    cfg::kPropMetersPerRepeat);
+
+    // Tinted windshield & side glass with Fresnel reflections
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::Glass);
+        truckShader_.setUseTexture(false);
+        truckShader_.setCustomColor(0.05f, 0.08f, 0.14f, 1.0f);
+    }
+    glColor3f(0.08f, 0.14f, 0.20f);
+    drawTexturedBox(Vec3{cabStartX + cabLen + 0.02f, cabCenterY + 0.45f, posZ},
+                    Vec3{0.06f, 1.10f, cabWidth - 0.30f},
+                    cfg::kPropMetersPerRepeat);
+    drawTexturedBox(Vec3{cabCenterX + 0.50f, cabCenterY + 0.45f, posZ - 0.5f * cabWidth - 0.02f},
+                    Vec3{1.40f, 0.90f, 0.06f},
+                    cfg::kPropMetersPerRepeat);
+    drawTexturedBox(Vec3{cabCenterX + 0.50f, cabCenterY + 0.45f, posZ + 0.5f * cabWidth + 0.02f},
+                    Vec3{1.40f, 0.90f, 0.06f},
+                    cfg::kPropMetersPerRepeat);
+
+    // Front Chrome Grille and Heavy Duty Bumper (Mirror Chrome)
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::Chrome);
+        truckShader_.setUseTexture(false);
+        truckShader_.setCustomColor(0.94f, 0.96f, 0.98f, 1.0f);
+    }
+    LightManager::applySteelMaterial();
+    glColor3f(0.88f, 0.90f, 0.94f);
+    drawTexturedBox(Vec3{cabStartX + cabLen + 0.06f, 0.50f + 0.45f, posZ},
+                    Vec3{0.14f, 0.90f, cabWidth - 0.40f},
+                    cfg::kPropMetersPerRepeat);
+    drawTexturedBox(Vec3{cabStartX + cabLen + 0.12f, 0.32f, posZ},
+                    Vec3{0.24f, 0.38f, cabWidth + 0.15f},
+                    cfg::kPropMetersPerRepeat);
+
+    // Dual Vertical Chrome Exhaust Stacks with Thermal Heat Tip
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::Chrome);
+        truckShader_.setUseTexture(false);
+        truckShader_.setCustomColor(0.94f, 0.96f, 0.98f, 1.0f);
+    }
+    for (float side : {-1.18f, 1.18f}) {
+        const Vec3 stackBase{cabStartX + 0.25f, 1.0f, posZ + side};
+        drawTexturedCylinder(stackBase, 0.10f, 3.25f, 14, cfg::kPropMetersPerRepeat);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. HEAVY-DUTY WHEELS (Dual Tandem Trailer Axles + Front Steer Axle)
+    // -------------------------------------------------------------------------
+    // Wheel sizing calibrated so wheels stay completely UNDER the trailer floor (bedY = 0.70m)!
+    const float axleX[3] = {
+        posX + 1.50f,                 // Trailer rear axle
+        posX + 2.80f,                 // Trailer forward axle
+        cabStartX + cabLen - 0.80f,   // Cab front axle
+    };
+
+    for (int a = 0; a < 3; ++a) {
+        const bool isTrailerAxle = (a < 2);
+        const float wRadius = isTrailerAxle ? 0.30f : 0.34f;
+        const float wHeight = wRadius * 2.0f;
+        const float wCenterY = wRadius + 0.01f; // 0.31m for trailer -> top at 0.61m < 0.70m bed!
+        const float wWidth = 0.30f;
+        const float trackHalfWidth = 0.5f * trailerWidth - 0.18f;
+
+        for (float side : {-trackHalfWidth, trackHalfWidth}) {
+            if (useShader) {
+                truckShader_.setMaterial(TruckMaterial::Rubber);
+                truckShader_.setUseTexture(false);
+                truckShader_.setCustomColor(0.12f, 0.12f, 0.13f, 1.0f);
+            }
+            glColor3f(0.12f, 0.12f, 0.13f);
+            drawTexturedBox(
+                Vec3{axleX[a], wCenterY, posZ + side},
+                Vec3{wHeight, wHeight, wWidth},
+                cfg::kPropMetersPerRepeat);
+
+            // Silver mirror chrome hubcap
+            if (useShader) {
+                truckShader_.setMaterial(TruckMaterial::Chrome);
+                truckShader_.setUseTexture(false);
+                truckShader_.setCustomColor(0.90f, 0.92f, 0.96f, 1.0f);
+            }
+            glColor3f(0.85f, 0.88f, 0.92f);
+            const float hubcapOffset = (side < 0) ? -0.02f : 0.02f;
+            drawTexturedBox(
+                Vec3{axleX[a], wCenterY, posZ + side + hubcapOffset},
+                Vec3{wRadius * 0.9f, wRadius * 0.9f, 0.04f},
+                cfg::kPropMetersPerRepeat);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. LIGHTING ILLUMINATION (Emissive LED Tail Lights, Reverse, Headlights)
+    // -------------------------------------------------------------------------
+    if (useShader) {
+        truckShader_.setMaterial(TruckMaterial::Emissive);
+        truckShader_.setUseTexture(false);
+    }
+    glDisable(GL_LIGHTING);
+
+    // Tail lights (Rear corners: bright crimson glow)
+    if (useShader) {
+        truckShader_.setCustomColor(1.0f, brakingOrReversing ? 0.06f : 0.0f, 0.05f, 1.0f);
+    }
+    glColor3f(1.0f, brakingOrReversing ? 0.05f : 0.0f, 0.05f);
+    drawTexturedBox(Vec3{posX - 0.02f, 0.65f, posZ - 0.5f * trailerWidth + 0.18f},
+                    Vec3{0.06f, 0.22f, 0.32f}, cfg::kPropMetersPerRepeat);
+    drawTexturedBox(Vec3{posX - 0.02f, 0.65f, posZ + 0.5f * trailerWidth - 0.18f},
+                    Vec3{0.06f, 0.22f, 0.32f}, cfg::kPropMetersPerRepeat);
+
+    // Reversing white backup lights
+    if (truck.state == TruckState::Approaching) {
+        if (useShader) {
+            truckShader_.setCustomColor(1.0f, 1.0f, 0.92f, 1.0f);
+        }
+        glColor3f(1.0f, 1.0f, 0.9f);
+        drawTexturedBox(Vec3{posX - 0.02f, 0.65f, posZ - 0.5f * trailerWidth + 0.40f},
+                        Vec3{0.06f, 0.18f, 0.18f}, cfg::kPropMetersPerRepeat);
+        drawTexturedBox(Vec3{posX - 0.02f, 0.65f, posZ + 0.5f * trailerWidth - 0.40f},
+                        Vec3{0.06f, 0.18f, 0.18f}, cfg::kPropMetersPerRepeat);
+    }
+
+    // Front Headlights
+    if (useShader) {
+        truckShader_.setCustomColor(1.0f, 0.98f, 0.88f, 1.0f);
+    }
+    glColor3f(1.0f, 0.98f, 0.85f);
+    drawTexturedBox(Vec3{cabStartX + cabLen + 0.14f, 0.72f, posZ - 0.95f},
+                    Vec3{0.06f, 0.22f, 0.26f}, cfg::kPropMetersPerRepeat);
+    drawTexturedBox(Vec3{cabStartX + cabLen + 0.14f, 0.72f, posZ + 0.95f},
+                    Vec3{0.06f, 0.22f, 0.26f}, cfg::kPropMetersPerRepeat);
+
+    if (useShader) {
+        truckShader_.unbind();
+    }
+
+    glEnable(GL_LIGHTING);
+    glEnable(GL_TEXTURE_2D);
+    LightManager::applyDefaultMaterial();
+    glColor3f(1.0f, 1.0f, 1.0f);
+
+    glPopMatrix();
+}
+
+void App::updateConveyorAndTruck(double dt) {
+    const float fdt = static_cast<float>(dt);
+
+    // 1. Advance boxes along conveyor belts towards the dock collector
+    for (std::size_t i = 0; i < sim_.conveyorBoxes.size(); ++i) {
+        ConveyorBox& box = sim_.conveyorBoxes[i];
+        if (box.loaded) {
+            continue;
+        }
+
+        float maxAllowedX = cfg::kDockCollectorX;
+        for (std::size_t j = 0; j < sim_.conveyorBoxes.size(); ++j) {
+            if (i == j || sim_.conveyorBoxes[j].loaded) {
+                continue;
+            }
+            const ConveyorBox& other = sim_.conveyorBoxes[j];
+            if (std::abs(other.posZ - box.posZ) < 0.3f && other.posX > box.posX) {
+                const float stopBehind = other.posX - (cfg::kBoxSize[0] + 0.12f);
+                if (stopBehind < maxAllowedX) {
+                    maxAllowedX = stopBehind;
+                }
+            }
+        }
+
+        const float newX = box.posX + box.speed * fdt;
+        box.posX = std::min(newX, maxAllowedX);
+
+        if (box.posX >= cfg::kDockCollectorX - 0.05f) {
+            // Find which truck is aligned with this conveyor line
+            int targetTruck = -1;
+            float bestDist = 1000.0f;
+            for (int t = 0; t < static_cast<int>(sim_.trucks.size()); ++t) {
+                const float dist = std::abs(sim_.trucks[t].posZ - box.posZ);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    targetTruck = t;
+                }
+            }
+
+            if (targetTruck >= 0 && bestDist <= 2.2f) {
+                DeliveryTruck& truck = sim_.trucks[targetTruck];
+                if (truck.state == TruckState::Docked) {
+                    box.loaded = true;
+                    truck.cargoVariants.push_back(box.variant);
+                    audio_.playDrop(Vec3{box.posX, box.posY, box.posZ});
+                    effects_.triggerDropDust(Vec3{box.posX, box.posY, box.posZ});
+
+                    char logBuf[128];
+                    std::snprintf(logBuf, sizeof(logBuf),
+                                  "Loaded package #%d (Var %d) into Bay %d Truck #%d (%d/%d)",
+                                  box.id, static_cast<int>(box.variant),
+                                  truck.bayIndex + 1, truck.truckNumber,
+                                  static_cast<int>(truck.cargoVariants.size()),
+                                  cfg::kTruckBoxCapacity);
+                    hud_.addEvent(sim_.timeSeconds, EventSeverity::Success, logBuf);
+
+                    if (static_cast<int>(truck.cargoVariants.size()) >= cfg::kTruckBoxCapacity) {
+                        dispatchDeliveryTruck(targetTruck);
+                    }
+                }
+            }
+        }
+    }
+
+    sim_.conveyorBoxes.erase(
+        std::remove_if(sim_.conveyorBoxes.begin(), sim_.conveyorBoxes.end(),
+                       [](const ConveyorBox& b) { return b.loaded; }),
+        sim_.conveyorBoxes.end());
+
+    // 2. Delivery truck state machine for all 3 docked trucks
+    for (std::size_t t = 0; t < sim_.trucks.size(); ++t) {
+        DeliveryTruck& truck = sim_.trucks[t];
+        switch (truck.state) {
+            case TruckState::Docked: {
+                truck.posX = cfg::kTruckDockX;
+                truck.doorAngle = 1.0f;
+                break;
+            }
+
+            case TruckState::Departing: {
+                truck.stateTimer += fdt;
+                if (truck.doorAngle > 0.05f) {
+                    truck.doorAngle = std::max(0.0f, truck.doorAngle - 2.0f * fdt);
+                } else {
+                    truck.posX += cfg::kTruckDepartSpeed * fdt;
+
+                    if (std::fmod(truck.stateTimer, 0.08f) < fdt) {
+                        effects_.triggerDropDust(Vec3{truck.posX + 3.2f, 4.1f, truck.posZ - 1.15f});
+                        effects_.triggerDropDust(Vec3{truck.posX + 3.2f, 4.1f, truck.posZ + 1.15f});
+                    }
+
+                    if (truck.posX >= cfg::kTruckMaxX) {
+                        truck.state = TruckState::Away;
+                        truck.stateTimer = 0.0f;
+                        char buf[128];
+                        std::snprintf(buf, sizeof(buf),
+                                      "Truck #%d (Bay %d) en route to regional distribution center",
+                                      truck.truckNumber, truck.bayIndex + 1);
+                        hud_.addEvent(sim_.timeSeconds, EventSeverity::Info, buf);
+                    }
+                }
+                break;
+            }
+
+            case TruckState::Away: {
+                truck.stateTimer += fdt;
+                if (truck.stateTimer >= 3.5f + static_cast<float>(t) * 1.0f) {
+                    truck.truckNumber += cfg::kTruckCount;
+                    truck.cargoVariants.clear();
+                    truck.posX = cfg::kTruckMaxX;
+                    truck.doorAngle = 0.0f;
+                    truck.stateTimer = 0.0f;
+                    truck.state = TruckState::Approaching;
+                    char buf[128];
+                    std::snprintf(buf, sizeof(buf),
+                                  "Inbound Truck #%d arriving at Bay %d...",
+                                  truck.truckNumber, truck.bayIndex + 1);
+                    hud_.addEvent(sim_.timeSeconds, EventSeverity::Info, buf);
+                }
+                break;
+            }
+
+            case TruckState::Approaching: {
+                truck.stateTimer += fdt;
+                truck.posX -= cfg::kTruckReverseSpeed * fdt;
+
+                if (std::fmod(truck.stateTimer, 0.65f) < fdt) {
+                    audio_.playBackupBeep(Vec3{truck.posX, 0.5f, truck.posZ});
+                }
+
+                if (truck.posX <= cfg::kTruckDockX) {
+                    truck.posX = cfg::kTruckDockX;
+                    truck.doorAngle = std::min(1.0f, truck.doorAngle + 2.2f * fdt);
+                    if (truck.doorAngle >= 1.0f) {
+                        truck.doorAngle = 1.0f;
+                        truck.state = TruckState::Docked;
+                        truck.stateTimer = 0.0f;
+                        char buf[128];
+                        std::snprintf(buf, sizeof(buf),
+                                      "Truck #%d docked at Bay %d. Ready for cargo loading.",
+                                      truck.truckNumber, truck.bayIndex + 1);
+                        hud_.addEvent(sim_.timeSeconds, EventSeverity::Success, buf);
+                    }
+                }
+                break;
+            }
+        }
+    }
+}
+
+void App::dispatchDeliveryTruck(int specificTruck) {
+    int target = specificTruck;
+    if (target < 0) {
+        // Find the docked truck with the most loaded cargo
+        int bestTruck = -1;
+        std::size_t maxCargo = 0;
+        for (int t = 0; t < static_cast<int>(sim_.trucks.size()); ++t) {
+            if (sim_.trucks[t].state == TruckState::Docked) {
+                if (bestTruck < 0 || sim_.trucks[t].cargoVariants.size() > maxCargo) {
+                    bestTruck = t;
+                    maxCargo = sim_.trucks[t].cargoVariants.size();
+                }
+            }
+        }
+        target = bestTruck;
+    }
+
+    if (target < 0 || target >= static_cast<int>(sim_.trucks.size())) {
+        return;
+    }
+
+    DeliveryTruck& truck = sim_.trucks[target];
+    if (truck.state != TruckState::Docked) {
+        return;
+    }
+
+    truck.state = TruckState::Departing;
+    truck.stateTimer = 0.0f;
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "Truck #%d (Bay %d) departed with %d outbound orders",
+                  truck.truckNumber, truck.bayIndex + 1, static_cast<int>(truck.cargoVariants.size()));
+    hud_.addEvent(sim_.timeSeconds, EventSeverity::Warning, buf);
+    std::printf("[logistics] %s\n", buf);
+    std::fflush(stdout);
 }
 
 void App::runPathfindingSelfTest() const {
@@ -640,7 +1308,8 @@ void App::togglePathOverlay() {
 }
 
 void App::drawPath(const std::vector<Int2>& cells,
-                   const std::vector<Int2>& turnPoints) const {
+                   const std::vector<Int2>& turnPoints,
+                   bool isRush) const {
     if (cells.empty()) {
         return;
     }
@@ -654,36 +1323,62 @@ void App::drawPath(const std::vector<Int2>& cells,
         glEnd();
     };
 
-    // Wide translucent halo under a narrow bright core.
-    glLineWidth(cfg::kPathGlowLineWidth);
-    glColor4fv(cfg::kPathGlowColor);
-    drawStrip();
+    if (isRush) {
+        glLineWidth(cfg::kPathGlowLineWidth + 2.0f);
+        const float rushGlow[4] = {1.0f, 0.75f, 0.10f, 0.50f};
+        glColor4fv(rushGlow);
+        drawStrip();
 
-    glLineWidth(cfg::kPathCoreLineWidth);
-    glColor4fv(cfg::kPathCoreColor);
-    drawStrip();
+        glLineWidth(cfg::kPathCoreLineWidth + 1.5f);
+        const float rushCore[4] = {1.0f, 0.92f, 0.35f, 0.95f};
+        glColor4fv(rushCore);
+        drawStrip();
 
-    if (!turnPoints.empty()) {
-        glPointSize(cfg::kPathTurnPointSize);
-        glColor4fv(cfg::kPathTurnColor);
-        glBegin(GL_POINTS);
-        for (const Int2& cell : turnPoints) {
-            const Vec3 center = grid_.cellCenter(cell.x, cell.z);
-            glVertex3f(center.x, cfg::kPathY, center.z);
+        if (!turnPoints.empty()) {
+            glPointSize(cfg::kPathTurnPointSize + 2.0f);
+            const float rushTurn[4] = {1.0f, 0.40f, 0.05f, 1.0f};
+            glColor4fv(rushTurn);
+            glBegin(GL_POINTS);
+            for (const Int2& cell : turnPoints) {
+                const Vec3 center = grid_.cellCenter(cell.x, cell.z);
+                glVertex3f(center.x, cfg::kPathY, center.z);
+            }
+            glEnd();
         }
-        glEnd();
+    } else {
+        // Wide translucent halo under a narrow bright core.
+        glLineWidth(cfg::kPathGlowLineWidth);
+        glColor4fv(cfg::kPathGlowColor);
+        drawStrip();
+
+        glLineWidth(cfg::kPathCoreLineWidth);
+        glColor4fv(cfg::kPathCoreColor);
+        drawStrip();
+
+        if (!turnPoints.empty()) {
+            glPointSize(cfg::kPathTurnPointSize);
+            glColor4fv(cfg::kPathTurnColor);
+            glBegin(GL_POINTS);
+            for (const Int2& cell : turnPoints) {
+                const Vec3 center = grid_.cellCenter(cell.x, cell.z);
+                glVertex3f(center.x, cfg::kPathY, center.z);
+            }
+            glEnd();
+        }
     }
 
     glPointSize(cfg::kPathEndpointSize);
     const Vec3 startCenter = grid_.cellCenter(cells.front().x, cells.front().z);
     const Vec3 goalCenter = grid_.cellCenter(cells.back().x, cells.back().z);
 
-    glColor4fv(cfg::kPathStartColor);
+    const float rushStart[4] = {1.0f, 0.95f, 0.20f, 1.0f};
+    const float rushGoal[4] = {1.0f, 0.30f, 0.10f, 1.0f};
+    glColor4fv(isRush ? rushStart : cfg::kPathStartColor);
     glBegin(GL_POINTS);
     glVertex3f(startCenter.x, cfg::kPathY, startCenter.z);
     glEnd();
 
-    glColor4fv(cfg::kPathGoalColor);
+    glColor4fv(isRush ? rushGoal : cfg::kPathGoalColor);
     glBegin(GL_POINTS);
     glVertex3f(goalCenter.x, cfg::kPathY, goalCenter.z);
     glEnd();
@@ -714,11 +1409,11 @@ void App::renderPathOverlay() const {
     if (activePath) {
         for (const Robot& robot : sim_.robots) {
             if (!robot.path.empty() && robot.state != RobotState::Idle) {
-                drawPath(robot.path, robot.pathTurnPoints);
+                drawPath(robot.path, robot.pathTurnPoints, robot.isRush);
             }
         }
     } else {
-        drawPath(demoPath_.cells, demoPath_.turnPoints);
+        drawPath(demoPath_.cells, demoPath_.turnPoints, false);
     }
 
     glPointSize(1.0f);
@@ -752,7 +1447,8 @@ void App::onDisplay() {
     environment_.renderStatic();
     environment_.renderLightFixtures(grid_, lighting_.ceilingLights(), lighting_.emergencyMode());
     environment_.renderInventory(grid_, textures_);
-    renderDroppedBoxes();
+    renderConveyorBoxes();
+    renderDeliveryTrucks();
 
     // Phase 14: Planar stencil shadows for robots and carried boxes
     effects_.renderPlanarShadows(cfg::kKeyLightPosition, sim_.robots);
@@ -886,6 +1582,9 @@ void App::onKeyboard(unsigned char key) {
         case '5':
             setCameraMode(CameraMode::Flythrough);
             break;
+        case '6':
+            setCameraMode(CameraMode::DockView);
+            break;
         case '\t':
             camera_.cycleSelectedRobot(shift, static_cast<int>(sim_.robots.size()));
             std::printf("[app] selected robot #%d\n", camera_.selectedRobotIndex() + 1);
@@ -989,6 +1688,26 @@ void App::onKeyboard(unsigned char key) {
             break;
         case ' ':
             enqueueManualOrder();
+            audio_.playUIClick();
+            break;
+        case 'r':
+        case 'R':
+            enqueueRushOrder();
+            audio_.playUIClick();
+            break;
+        case 'i':
+        case 'I':
+            enqueueInboundRestock();
+            audio_.playUIClick();
+            break;
+        case 'k':
+        case 'K':
+            enqueueBatchOrder();
+            audio_.playUIClick();
+            break;
+        case 'u':
+        case 'U':
+            dispatchDeliveryTruck();
             audio_.playUIClick();
             break;
         default:
@@ -1192,11 +1911,16 @@ void App::setupMenus() {
     glutAddMenuEntry("3: Robot Chase", cfg::kMenuCamChase);
     glutAddMenuEntry("4: Free-Fly 6DOF", cfg::kMenuCamFreeFly);
     glutAddMenuEntry("5: Flythrough Spline", cfg::kMenuCamFlythrough);
+    glutAddMenuEntry("6: Loading Dock & Truck", cfg::kMenuCamDock);
 
     const int fleetMenu = glutCreateMenu(menuCallback);
     glutAddMenuEntry("Cycle Robot (TAB)", cfg::kMenuCycleRobot);
     glutAddMenuEntry("Cycle Robot Back (Shift+TAB)", cfg::kMenuCycleRobotBack);
     glutAddMenuEntry("Queue Random Order (SPACE)", cfg::kMenuDispatchOrder);
+    glutAddMenuEntry("Queue VIP Rush Order (R)", cfg::kMenuDispatchRush);
+    glutAddMenuEntry("Queue Inbound Restock (I)", cfg::kMenuDispatchRestock);
+    glutAddMenuEntry("Queue Multi-Item Kit (K)", cfg::kMenuDispatchBatch);
+    glutAddMenuEntry("Dispatch Delivery Truck (U)", cfg::kMenuDispatchTruck);
     glutAddMenuEntry("Toggle Auto Orders (O)", cfg::kMenuToggleAutoOrders);
     glutAddMenuEntry("Break / Repair Selected (B)", cfg::kMenuToggleBreak);
     glutAddMenuEntry("Send Selected to Charger (C)", cfg::kMenuSendToCharger);
@@ -1260,6 +1984,10 @@ void App::onMenu(int option) {
             setCameraMode(CameraMode::Flythrough);
             audio_.playUIClick();
             break;
+        case cfg::kMenuCamDock:
+            setCameraMode(CameraMode::DockView);
+            audio_.playUIClick();
+            break;
         case cfg::kMenuCycleRobot:
             camera_.cycleSelectedRobot(false, static_cast<int>(sim_.robots.size()));
             audio_.playUIClick();
@@ -1272,6 +2000,22 @@ void App::onMenu(int option) {
             break;
         case cfg::kMenuDispatchOrder:
             enqueueManualOrder();
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuDispatchRush:
+            enqueueRushOrder();
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuDispatchRestock:
+            enqueueInboundRestock();
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuDispatchBatch:
+            enqueueBatchOrder();
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuDispatchTruck:
+            dispatchDeliveryTruck();
             audio_.playUIClick();
             break;
         case cfg::kMenuToggleAutoOrders:

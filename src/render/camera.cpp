@@ -259,6 +259,11 @@ void FlythroughCamera::update(const InputState& /*input*/, double dt) {
 // CameraController
 // ---------------------------------------------------------------------------
 CameraController::CameraController() {
+    dock_.setCenter({44.0f, 2.2f, 8.25f});
+    dock_.setDistance(18.0f);
+    dock_.setYawDeg(220.0f);
+    dock_.setPitchDeg(22.0f);
+
     currentEye_ = overview_.eye();
     currentTarget_ = overview_.target();
 }
@@ -381,6 +386,7 @@ const char* CameraController::modeName() const {
         case CameraMode::Chase:      return "Chase Cam (3)";
         case CameraMode::FreeFly:    return "Free-fly (4)";
         case CameraMode::Flythrough: return "Flythrough (5)";
+        case CameraMode::DockView:   return "Loading Dock & Truck (6)";
     }
     return "Unknown";
 }
@@ -392,6 +398,7 @@ Camera& CameraController::active() {
         case CameraMode::Chase:      return chase_;
         case CameraMode::FreeFly:    return freeFly_;
         case CameraMode::Flythrough: return flythrough_;
+        case CameraMode::DockView:   return dock_;
     }
     return overview_;
 }
@@ -403,6 +410,7 @@ const Camera& CameraController::active() const {
         case CameraMode::Chase:      return chase_;
         case CameraMode::FreeFly:    return freeFly_;
         case CameraMode::Flythrough: return flythrough_;
+        case CameraMode::DockView:   return dock_;
     }
     return overview_;
 }

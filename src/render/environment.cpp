@@ -97,6 +97,19 @@ void drawFloor(TextureManager& textures) {
         cfg::kFloorMetersPerRepeat,
         cfg::kFloorSubdivZ,
         cfg::kFloorSubdivX);
+
+    // Exterior truck loading dock yard & apron
+    const float extX0 = cfg::kFloorOriginX + cfg::kFloorWidth;
+    const float extW = 34.0f;
+    const float extZ0 = -3.0f;
+    const float extD = cfg::kFloorDepth + 6.0f;
+    drawTexturedQuad(
+        {extX0, 0.0f, extZ0},
+        {0.0f, 0.0f, extD},
+        {extW, 0.0f, 0.0f},
+        cfg::kFloorMetersPerRepeat,
+        std::max(1, static_cast<int>(extD / 2.0f)),
+        std::max(1, static_cast<int>(extW / 2.0f)));
     textures.unbind();
 }
 
@@ -109,14 +122,60 @@ void drawWalls(TextureManager& textures) {
     const float z1 = z0 + cfg::kFloorDepth;
     const float h = cfg::kWallHeight;
 
+    // West wall
     drawTexturedQuad({x0, 0.0f, z1}, {0.0f, 0.0f, -cfg::kFloorDepth}, {0.0f, h, 0.0f},
                      cfg::kWallMetersPerRepeat, cfg::kWallSubdivLength, cfg::kWallSubdivHeight);
-    drawTexturedQuad({x1, 0.0f, z0}, {0.0f, 0.0f, cfg::kFloorDepth}, {0.0f, h, 0.0f},
-                     cfg::kWallMetersPerRepeat, cfg::kWallSubdivLength, cfg::kWallSubdivHeight);
+
+    // East wall with loading dock portal opening for inbound/outbound logistics
+    const float pZ0 = cfg::kDockPortalMinZ;
+    const float pZ1 = cfg::kDockPortalMaxZ;
+    const float pH = cfg::kDockPortalHeight;
+
+    // East wall segment 1: north of dock portal
+    drawTexturedQuad({x1, 0.0f, z0}, {0.0f, 0.0f, pZ0 - z0}, {0.0f, h, 0.0f},
+                     cfg::kWallMetersPerRepeat,
+                     std::max(1, static_cast<int>((pZ0 - z0) / 1.5f)),
+                     cfg::kWallSubdivHeight);
+
+    // East wall segment 2: overhead lintel wall above portal
+    drawTexturedQuad({x1, pH, pZ0}, {0.0f, 0.0f, pZ1 - pZ0}, {0.0f, h - pH, 0.0f},
+                     cfg::kWallMetersPerRepeat,
+                     std::max(1, static_cast<int>((pZ1 - pZ0) / 1.5f)),
+                     std::max(1, static_cast<int>((h - pH) / 1.5f)));
+
+    // East wall segment 3: south of dock portal
+    drawTexturedQuad({x1, 0.0f, pZ1}, {0.0f, 0.0f, z1 - pZ1}, {0.0f, h, 0.0f},
+                     cfg::kWallMetersPerRepeat,
+                     std::max(1, static_cast<int>((z1 - pZ1) / 1.5f)),
+                     cfg::kWallSubdivHeight);
+
+    // South wall
     drawTexturedQuad({x1, 0.0f, z1}, {-cfg::kFloorWidth, 0.0f, 0.0f}, {0.0f, h, 0.0f},
                      cfg::kWallMetersPerRepeat, cfg::kWallSubdivLength, cfg::kWallSubdivHeight);
+    // North wall
     drawTexturedQuad({x0, 0.0f, z0}, {cfg::kFloorWidth, 0.0f, 0.0f}, {0.0f, h, 0.0f},
                      cfg::kWallMetersPerRepeat, cfg::kWallSubdivLength, cfg::kWallSubdivHeight);
+    textures.unbind();
+
+    // Hazard stripes around dock portal frame
+    LightManager::applyDefaultMaterial();
+    textures.bind(TextureId::FloorHazard);
+    // Overhead lintel beam facing interior (-X)
+    drawTexturedQuad({x1 - 0.02f, pH - 0.35f, pZ0}, {0.0f, 0.0f, pZ1 - pZ0}, {0.0f, 0.35f, 0.0f},
+                     cfg::kHazardMetersPerRepeat,
+                     std::max(1, static_cast<int>((pZ1 - pZ0) / 1.0f)), 1);
+    // North vertical jamb trim
+    drawTexturedQuad({x1 - 0.02f, 0.0f, pZ0}, {0.0f, 0.0f, 0.30f}, {0.0f, pH, 0.0f},
+                     cfg::kHazardMetersPerRepeat, 1, 4);
+    // South vertical jamb trim
+    drawTexturedQuad({x1 - 0.02f, 0.0f, pZ1 - 0.30f}, {0.0f, 0.0f, 0.30f}, {0.0f, pH, 0.0f},
+                     cfg::kHazardMetersPerRepeat, 1, 4);
+
+    // Exterior dock safety bollards dividing the 3 truck bays
+    const float bollardZ[4] = {pZ0 + 0.15f, 6.375f, 10.125f, pZ1 - 0.15f};
+    for (float bz : bollardZ) {
+        drawTexturedBox({x1 + 0.15f, 0.55f, bz}, {0.22f, 1.10f, 0.22f}, cfg::kHazardMetersPerRepeat);
+    }
     textures.unbind();
 }
 
@@ -295,9 +354,9 @@ void drawConveyorFrames(const Grid& grid, TextureManager& textures) {
             continue;
         }
 
-        const float length = static_cast<float>(maxX - minX + 1) * cell -
-                             2.0f * cfg::kConveyorEndMargin;
         const float startX = static_cast<float>(minX) * cell + cfg::kConveyorEndMargin;
+        const float endX = cfg::kDockCollectorX + 0.15f;
+        const float length = endX - startX;
         const float zc = (static_cast<float>(z) + 0.5f) * cell;
         const float railZ = 0.5f * cfg::kConveyorBeltWidth + cfg::kConveyorRailGap +
                             0.5f * cfg::kConveyorRailThickness;
@@ -309,8 +368,8 @@ void drawConveyorFrames(const Grid& grid, TextureManager& textures) {
                         {length, cfg::kConveyorRailHeight, cfg::kConveyorRailThickness},
                         cfg::kRackMetersPerRepeat);
 
-        for (int i = 0; i < 3; ++i) {
-            const float t = static_cast<float>(i) * 0.5f;
+        for (int i = 0; i < 4; ++i) {
+            const float t = static_cast<float>(i) / 3.0f;
             drawTexturedBox(
                 {startX + t * length, 0.5f * cfg::kConveyorFrameY, zc},
                 {cfg::kConveyorLegSize, cfg::kConveyorFrameY, cfg::kConveyorLegSize},
@@ -336,9 +395,9 @@ void drawBeltTops(const Grid& grid) {
             continue;
         }
 
-        const float length = static_cast<float>(maxX - minX + 1) * cell -
-                             2.0f * cfg::kConveyorEndMargin;
         const float startX = static_cast<float>(minX) * cell + cfg::kConveyorEndMargin;
+        const float endX = cfg::kDockCollectorX + 0.15f;
+        const float length = endX - startX;
         const float zc = (static_cast<float>(z) + 0.5f) * cell;
 
         drawTexturedQuad(
@@ -447,6 +506,22 @@ void drawDecals(const Grid& grid, TextureManager& textures) {
                        cfg::kBayHazardWidth, cfg::kHazardMetersPerRepeat, decalY + cfg::kHazardDecalLift);
         drawFloorStrip(textures, TextureId::FloorHazard, x1, z0, x1, z1,
                        cfg::kBayHazardWidth, cfg::kHazardMetersPerRepeat, decalY + cfg::kHazardDecalLift);
+
+        // Exterior truck loading bay guide stripes (Bay 1, Bay 2, Bay 3)
+        for (int b = 0; b < cfg::kTruckCount; ++b) {
+            const float bz = cfg::kTruckBayZ[b];
+            const float stripeHalfW = 1.45f;
+            drawFloorStrip(textures, TextureId::FloorLane,
+                           37.60f, bz - stripeHalfW, 52.00f, bz - stripeHalfW,
+                           0.20f, cfg::kLaneMetersPerRepeat, decalY + cfg::kDecalLayerStep);
+            drawFloorStrip(textures, TextureId::FloorLane,
+                           37.60f, bz + stripeHalfW, 52.00f, bz + stripeHalfW,
+                           0.20f, cfg::kLaneMetersPerRepeat, decalY + cfg::kDecalLayerStep);
+            // Dock stop bar
+            drawFloorStrip(textures, TextureId::FloorHazard,
+                           37.55f, bz - stripeHalfW, 37.55f, bz + stripeHalfW,
+                           0.25f, cfg::kHazardMetersPerRepeat, decalY + cfg::kHazardDecalLift);
+        }
     }
 
     glDisable(GL_POLYGON_OFFSET_FILL);
@@ -527,12 +602,6 @@ void Environment::renderLightFixtures(const Grid& grid, bool ceilingLights, bool
 }
 
 void Environment::renderInventory(const Grid& grid, TextureManager& textures) const {
-    static const TextureId kVariants[3] = {
-        TextureId::BoxCardboardA,
-        TextureId::BoxCardboardB,
-        TextureId::BoxCardboardC,
-    };
-
     glColor3f(1.0f, 1.0f, 1.0f);
 
     LightManager::applySteelMaterial();
@@ -556,12 +625,12 @@ void Environment::renderInventory(const Grid& grid, TextureManager& textures) co
     textures.unbind();
 
     LightManager::applyCardboardMaterial();
-    for (int variant = 0; variant < 3; ++variant) {
-        textures.bind(kVariants[variant]);
+    for (int variant = 0; variant < 7; ++variant) {
+        textures.bind(getBoxTextureId(static_cast<std::uint8_t>(variant)));
         for (const Int2& rack : grid.rackCells()) {
             for (int level = 0; level < grid.levels(); ++level) {
                 const Slot& s = grid.slot(rack.x, rack.z, level);
-                if (!s.occupied || s.variant != variant) {
+                if (!s.occupied || (s.variant % 7) != variant) {
                     continue;
                 }
                 drawTexturedBox(grid.slotCenter(rack.x, rack.z, level),

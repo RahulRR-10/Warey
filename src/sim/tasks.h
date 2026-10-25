@@ -12,6 +12,13 @@
 
 class ReservationManager;
 
+enum class TaskType : std::uint8_t {
+    Pick,
+    Rush,
+    InboundRestock,
+    BatchPick,
+};
+
 enum class TaskStatus : std::uint8_t {
     Pending,
     Assigned,
@@ -22,10 +29,14 @@ enum class TaskStatus : std::uint8_t {
 
 struct Task {
     int id = -1;
+    TaskType type = TaskType::Pick;
+    int orderId = -1;           // Shared order id for multi-item batches
+    int itemIndex = 1;          // 1-based (e.g. 1 of 2)
+    int totalItems = 1;         // Total items in batch order
     Int2 rackCell{-1, -1};
     int level = -1;
     Int2 accessCell{-1, -1};
-    Int2 bayCell{-1, -1};       // conveyor drop cell
+    Int2 bayCell{-1, -1};       // conveyor drop cell (or pick cell for Inbound)
     Int2 bayAccessCell{-1, -1}; // aisle cell where the robot stops
     int bayStation = 0;
 
@@ -35,6 +46,13 @@ struct Task {
     double assignedAt = 0.0;
     double pickedAt = 0.0;
     double completedAt = 0.0;
+
+    std::uint8_t variant = 0;   // 0..6 selects package texture
+    float slaSeconds = 0.0f;    // e.g. 25.0s for Rush
+    bool isRush = false;
+    bool isInbound = false;
+    char skuName[48] = {0};
+    char customerName[48] = {0};
 };
 
 // A queue of pick orders plus the auto-order generator. `update()` is called
@@ -58,6 +76,18 @@ public:
     // Enqueues a pick order for a specific rack slot if valid, occupied and unreserved.
     // Returns taskId on success, or -1 if invalid, unpickable or already reserved.
     int enqueueSpecificPick(Grid& grid, Int2 rackCell, int level, double now, bool manual = true);
+
+    // Enqueues a priority VIP Prime 1-Hour Rush order
+    int enqueueRushPick(Grid& grid, double now, bool manual = true);
+
+    // Enqueues an inbound restocking order (unloads box at conveyor bay, carries & places in empty rack slot)
+    int enqueueInboundRestock(Grid& grid, double now, std::uint8_t variant = 5, bool manual = true);
+
+    // Enqueues a multi-item customer batch order (2 or 3 items from different racks consolidated at bay)
+    int enqueueBatchOrder(Grid& grid, double now, int itemCount = 2, bool manual = true);
+
+    const Task* activeRushTask() const;
+    bool hasActiveRush() const { return activeRushTask() != nullptr; }
 
     void update(double now,
                 double dt,
@@ -93,6 +123,7 @@ private:
     std::vector<Task> tasks_;
     std::mt19937 rng_;
     int nextId_ = 1;
+    int nextOrderId_ = 101;
     double autoRate_ = 0.10;  // orders per second
     double autoAccumulator_ = 0.0;
     bool autoEnabled_ = true;

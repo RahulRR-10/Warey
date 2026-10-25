@@ -575,12 +575,18 @@ void EffectsManager::renderGlowBillboards(const std::vector<Robot>& robots,
         const float pulse = 0.75f + 0.25f * std::sin(static_cast<float>(timeSeconds) * 8.0f);
         const float radius = cfg::kBeaconGlowRadius * pulse;
 
-        // Color based on state: amber normal, red broken/low battery, green charging
+        // Color based on state: amber normal, red broken/low battery, green charging, rush strobe
         float r = 1.0f, g = 0.75f, b = 0.15f;
         if (emergencyMode || robot.state == RobotState::Broken || robot.battery < cfg::kRobotLowBatteryThreshold) {
             r = 1.0f; g = 0.15f; b = 0.15f;
         } else if (robot.state == RobotState::Charging) {
             r = 0.20f; g = 1.0f; b = 0.35f;
+        } else if (robot.isRush) {
+            if (std::sin(robot.beaconAngle * 2.0f) > 0.0f) {
+                r = 0.0f; g = 0.95f; b = 1.0f; // Strobe Cyan
+            } else {
+                r = 1.0f; g = 0.15f; b = 0.95f; // Strobe Magenta
+            }
         }
 
         glColor4f(r, g, b, 0.85f);
@@ -636,6 +642,12 @@ void EffectsManager::renderLightCones(const std::vector<Robot>& robots, bool eme
             r = 1.0f; g = 0.15f; b = 0.15f;
         } else if (robot.state == RobotState::Charging) {
             r = 0.20f; g = 1.0f; b = 0.35f;
+        } else if (robot.isRush) {
+            if (std::sin(robot.beaconAngle * 2.0f) > 0.0f) {
+                r = 0.0f; g = 0.95f; b = 1.0f;
+            } else {
+                r = 1.0f; g = 0.15f; b = 0.95f;
+            }
         }
 
         constexpr int kSegments = 16;

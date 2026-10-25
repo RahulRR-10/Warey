@@ -368,6 +368,8 @@ RobotEvent failedEvent(const Robot& robot, RobotEventType type = RobotEventType:
 
 void clearTask(Robot& robot) {
     robot.taskId = -1;
+    robot.isRush = false;
+    robot.isRestock = false;
     robot.taskRackCell = Int2{-1, -1};
     robot.taskRackLevel = -1;
     robot.taskAccessCell = Int2{-1, -1};
@@ -437,8 +439,56 @@ bool assignPickTask(Robot& robot,
     robot.taskBayAccessCell = bayAccessCell;
     robot.taskBayDropCell = bayDropCell;
     robot.carrying = false;
+    robot.isRestock = false;
     robot.targetLift = std::max(grid.shelfHeight(level), cfg::kRobotLiftMin);
     setPath(robot, grid, toRack, RobotState::ToRack, reservations);
+    return true;
+}
+
+bool assignRestockTask(Robot& robot,
+                       const Grid& grid,
+                       int taskId,
+                       Int2 rackCell,
+                       int level,
+                       Int2 accessCell,
+                       Int2 bayAccessCell,
+                       Int2 bayPickCell,
+                       std::uint8_t variant,
+                       ReservationManager* reservations) {
+    if (robot.state != RobotState::Idle || robot.taskId >= 0 || robot.carrying) {
+        return false;
+    }
+    if (!grid.isRack(rackCell.x, rackCell.z) || level < 0 ||
+        level >= grid.levels() || !grid.isDrivable(accessCell.x, accessCell.z) ||
+        !grid.isDrivable(bayAccessCell.x, bayAccessCell.z) ||
+        !grid.isDrivable(bayPickCell.x, bayPickCell.z)) {
+        return false;
+    }
+
+    std::vector<Int2> blocked;
+    std::vector<Int2> soft;
+    if (reservations != nullptr) {
+        blocked = reservations->blockedCellsFor(robot.id);
+        soft = reservations->softCellsFor(robot.id);
+    }
+    const PathResult toBay =
+        findRobotPath(grid, robot.cell, bayAccessCell, blocked, soft);
+    if (toBay.empty()) {
+        return false;
+    }
+
+    robot.taskId = taskId;
+    robot.taskRackCell = rackCell;
+    robot.taskRackLevel = level;
+    robot.taskAccessCell = accessCell;
+    robot.taskBayAccessCell = bayAccessCell;
+    robot.taskBayDropCell = bayPickCell;
+    robot.carriedVariant = variant;
+    robot.isRestock = true;
+    robot.isRush = false;
+    robot.carrying = false;
+    robot.targetLift = std::max(grid.shelfHeight(level), cfg::kRobotLiftMin);
+    setPath(robot, grid, toBay, RobotState::ToInboundBay, reservations);
     return true;
 }
 
@@ -639,8 +689,12 @@ RobotEvent updateRobot(Robot& robot,
                        float beaconSpeedMultiplier) {
     RobotEvent event;
 
+    float effectiveMultiplier = beaconSpeedMultiplier;
+    if (robot.isRush) {
+        effectiveMultiplier *= 3.0f;
+    }
     robot.beaconAngle = std::fmod(
-        robot.beaconAngle + cfg::kRobotBeaconSpeed * beaconSpeedMultiplier * dt, 2.0f * kPi);
+        robot.beaconAngle + cfg::kRobotBeaconSpeed * effectiveMultiplier * dt, 2.0f * kPi);
     robot.battery = clampf(robot.battery, 0.0f, 1.0f);
 
     switch (robot.state) {
@@ -790,6 +844,122 @@ RobotEvent updateRobot(Robot& robot,
         case RobotState::Broken:
         case RobotState::Waiting:
             robot.speed = 0.0f;
+            break;
+
+        case RobotState::ToInboundBay:
+            if (updateDrive(robot, grid, dt, reservations)) {
+                robot.state = RobotState::PickBay;
+                robot.speed = 0.0f;
+                robot.stateTimer = 0.0f;
+            }
+            break;
+
+        case RobotState::PickBay: {
+            const float target = headingTo(robot.taskBayAccessCell, robot.taskBayDropCell);
+            robot.targetHeading = target;
+            if (rotateToward(robot, target, dt)) {
+                robot.stateTimer += dt;
+                if (robot.stateTimer >= cfg::kRobotPickSeconds) {
+                    robot.carrying = true;
+                    event.type = RobotEventType::InboundPicked;
+                    event.robotId = robot.id;
+                    event.taskId = robot.taskId;
+                    event.bayCell = robot.taskBayDropCell;
+                    event.rackCell = robot.taskRackCell;
+                    event.rackLevel = robot.taskRackLevel;
+                    event.variant = robot.carriedVariant;
+
+                    std::vector<Int2> blocked;
+                    std::vector<Int2> soft;
+                    if (reservations != nullptr) {
+                        blocked = reservations->blockedCellsFor(robot.id);
+                        soft = reservations->softCellsFor(robot.id);
+                    }
+                    const PathResult toRack =
+                        findRobotPath(grid, robot.cell, robot.taskAccessCell, blocked, soft);
+                    if (toRack.found && !toRack.empty()) {
+                        setPath(robot, grid, toRack, RobotState::ToRackRestock, reservations);
+                    } else {
+                        robot.state = RobotState::WaitForRack;
+                        robot.speed = 0.0f;
+                        robot.waitTimer = 0.0f;
+                    }
+                }
+            }
+            break;
+        }
+
+        case RobotState::WaitForRack:
+            robot.waitTimer += dt;
+            if (robot.waitTimer >= 0.5f) {
+                robot.waitTimer = 0.0f;
+                std::vector<Int2> blocked;
+                std::vector<Int2> soft;
+                if (reservations != nullptr) {
+                    blocked = reservations->blockedCellsFor(robot.id);
+                    soft = reservations->softCellsFor(robot.id);
+                }
+                const PathResult toRack =
+                    findRobotPath(grid, robot.cell, robot.taskAccessCell, blocked, soft);
+                if (toRack.found && !toRack.empty()) {
+                    setPath(robot, grid, toRack, RobotState::ToRackRestock, reservations);
+                }
+            }
+            break;
+
+        case RobotState::ToRackRestock:
+            if (updateDrive(robot, grid, dt, reservations)) {
+                robot.state = RobotState::AlignRestock;
+                robot.speed = 0.0f;
+                robot.stateTimer = 0.0f;
+            }
+            break;
+
+        case RobotState::AlignRestock: {
+            const float target = headingTo(robot.taskAccessCell, robot.taskRackCell);
+            robot.targetHeading = target;
+            if (rotateToward(robot, target, dt)) {
+                robot.state = RobotState::LiftUpRestock;
+                robot.stateTimer = 0.0f;
+            }
+            break;
+        }
+
+        case RobotState::LiftUpRestock:
+            if (moveLiftToward(robot, robot.targetLift, dt)) {
+                robot.state = RobotState::DropRack;
+                robot.stateTimer = 0.0f;
+            }
+            break;
+
+        case RobotState::DropRack:
+            robot.stateTimer += dt;
+            if (robot.stateTimer >= cfg::kRobotDropSeconds) {
+                event.type = RobotEventType::Restocked;
+                event.robotId = robot.id;
+                event.taskId = robot.taskId;
+                event.rackCell = robot.taskRackCell;
+                event.rackLevel = robot.taskRackLevel;
+                event.variant = robot.carriedVariant;
+                event.bayCell = robot.taskBayDropCell;
+
+                robot.carrying = false;
+                robot.state = RobotState::LiftDownRestock;
+                robot.stateTimer = 0.0f;
+            }
+            break;
+
+        case RobotState::LiftDownRestock:
+            if (moveLiftToward(robot, cfg::kRobotLiftMin, dt)) {
+                robot.state = RobotState::Idle;
+                robot.speed = 0.0f;
+                robot.isRestock = false;
+                robot.isRush = false;
+                clearTask(robot);
+                if (reservations != nullptr) {
+                    reservations->releaseAllExcept(robot.id, robot.cell);
+                }
+            }
             break;
     }
 

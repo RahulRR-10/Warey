@@ -64,7 +64,7 @@ int main() {
         for (int level = 0; level < grid.levels(); ++level) {
             const Slot& slot = grid.slot(rack.x, rack.z, level);
             if (slot.occupied) {
-                expect(slot.variant <= 2, "occupied slot has a valid carton variant");
+                expect(slot.variant <= 6, "occupied slot has a valid carton variant");
             }
             const Vec3 center = grid.slotCenter(rack.x, rack.z, level);
             const float expectedY =

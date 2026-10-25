@@ -99,6 +99,10 @@ private:
                            float fraction, const float color[4]) const;
     void renderThroughputGraph(float x, float y, float w, float h,
                               const Stats& stats, double simTime) const;
+    void renderRushBanner(int screenWidth, int screenHeight,
+                          double simTime, const TaskQueue& tasks) const;
+    void renderOrdersBoard(float x, float y, float w, float h,
+                           const TaskQueue& tasks, double simTime) const;
 
     bool minimapEnabled_ = true; // ON by default
     bool helpEnabled_ = false;   // Toggled with F1

@@ -18,6 +18,7 @@
 #include "render/hud.h"
 #include "render/lighting.h"
 #include "render/textures.h"
+#include "render/truck_shader.h"
 #include "sim/fixed_timestep.h"
 #include "sim/grid.h"
 #include "sim/pathfinding.h"
@@ -32,10 +33,42 @@ struct BayDrop {
     std::uint8_t variant = 0;
 };
 
+struct ConveyorBox {
+    int id = 0;
+    std::uint8_t variant = 0;
+    float posX = 0.0f;
+    float posY = 0.0f;
+    float posZ = 0.0f;
+    float speed = 1.35f;
+    bool loaded = false;
+};
+
+enum class TruckState : std::uint8_t {
+    Docked,
+    Departing,
+    Away,
+    Approaching,
+};
+
+struct DeliveryTruck {
+    TruckState state = TruckState::Docked;
+    float posX = 37.40f;
+    float posY = 0.0f;
+    float posZ = 8.25f;
+    float doorAngle = 1.0f;
+    float stateTimer = 0.0f;
+    int truckNumber = 101;
+    int bayIndex = 0;
+    float cabColor[3] = {0.08f, 0.38f, 0.88f};
+    std::vector<std::uint8_t> cargoVariants;
+};
+
 struct SimState {
     double timeSeconds = 0.0;
     std::vector<Robot> robots;
     std::vector<BayDrop> bayDrops;
+    std::vector<ConveyorBox> conveyorBoxes;
+    std::vector<DeliveryTruck> trucks;
 };
 
 class App {
@@ -83,13 +116,22 @@ private:
     void setupGL();
     void initializeRobots();
     void enqueueManualOrder();
+    void enqueueRushOrder();
+    void enqueueInboundRestock();
+    void enqueueBatchOrder();
     void handleRobotEvent(const RobotEvent& event);
     void updateSimulation(double dt);
     void togglePathOverlay();
     void renderPathOverlay() const;
     void drawPath(const std::vector<Int2>& cells,
-                  const std::vector<Int2>& turnPoints) const;
+                  const std::vector<Int2>& turnPoints,
+                  bool isRush = false) const;
     void renderDroppedBoxes() const;
+    void renderConveyorBoxes() const;
+    void renderDeliveryTruck(const DeliveryTruck& truck) const;
+    void renderDeliveryTrucks() const;
+    void updateConveyorAndTruck(double dt);
+    void dispatchDeliveryTruck(int specificTruck = -1);
     void runPathfindingSelfTest() const;
     void updateWindowTitle();
     void renderDebugOverlay() const;
@@ -125,6 +167,7 @@ private:
     TextureManager textures_;
     Grid grid_;
     Environment environment_;
+    TruckShader truckShader_;
     PathResult demoPath_;
     TaskQueue taskQueue_;
     Stats stats_;

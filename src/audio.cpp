@@ -386,7 +386,8 @@ void AudioManager::update(double /*dt*/,
 
         const bool isMoving = robot.speed > 0.05f;
         const bool isTurning = std::abs(robot.heading - robot.targetHeading) > 0.05f;
-        const bool isLifting = (robot.state == RobotState::LiftUp || robot.state == RobotState::LiftDown);
+        const bool isLifting = (robot.state == RobotState::LiftUp || robot.state == RobotState::LiftDown ||
+                                robot.state == RobotState::LiftUpRestock || robot.state == RobotState::LiftDownRestock);
 
         // Motor hum: pitch scales with speed
         if (voice.hasMotor) {
@@ -480,6 +481,15 @@ void AudioManager::playDrop(const Vec3& worldPos) {
         ma_sound_seek_to_pcm_frame(&impl_->dropPool[idx], 0);
         ma_sound_start(&impl_->dropPool[idx]);
     }
+}
+
+void AudioManager::playBackupBeep(const Vec3& worldPos) {
+    if (!initialized_ || !impl_ || !impl_->hasProtoBackupBeep) {
+        return;
+    }
+    ma_sound_set_position(&impl_->protoBackupBeep, worldPos.x, worldPos.y, worldPos.z);
+    ma_sound_seek_to_pcm_frame(&impl_->protoBackupBeep, 0);
+    ma_sound_start(&impl_->protoBackupBeep);
 }
 
 void AudioManager::playUIClick() {

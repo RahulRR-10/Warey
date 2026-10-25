@@ -290,6 +290,132 @@ New-Cardboard "b" 196 154 99 "LOT B-04"
 New-Cardboard "c" 169 123 76 "LOT C-29"
 
 # ---------------------------------------------------------------------------
+# box_priority (512): VIP / Prime 1-Hour Rush - Gold & Royal Purple
+# ---------------------------------------------------------------------------
+$bmp = [System.Drawing.Bitmap]::new(512, 512)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+$g.Clear((New-Color 255 45 20 60))
+$goldBrush = New-Brush 255 240 190 40
+$goldPen = New-Pen 255 240 190 40 6.0
+$g.DrawRectangle($goldPen, 8, 8, 496, 496)
+$g.FillRectangle($goldBrush, 0, 0, 512, 32)
+$g.FillRectangle($goldBrush, 0, 480, 512, 32)
+$badge = New-Brush 255 25 10 35
+$g.FillRectangle($badge, 48, 80, 416, 350)
+$g.DrawRectangle($goldPen, 48, 80, 416, 350)
+$fontTitle = [System.Drawing.Font]::new('Arial', 32, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+$fontSub = [System.Drawing.Font]::new('Arial', 20, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+$fontSmall = [System.Drawing.Font]::new('Arial', 14, [System.Drawing.FontStyle]::Regular, [System.Drawing.GraphicsUnit]::Pixel)
+$sf = [System.Drawing.StringFormat]::new()
+$sf.Alignment = [System.Drawing.StringAlignment]::Center
+$sf.LineAlignment = [System.Drawing.StringAlignment]::Center
+$purpleText = New-Brush 255 35 15 45
+$g.DrawString('PRIORITY VIP', $fontSub, $purpleText, [System.Drawing.RectangleF]::new(0, 0, 512, 32), $sf)
+$g.DrawString('EXPRESS SLA', $fontSub, $purpleText, [System.Drawing.RectangleF]::new(0, 480, 512, 32), $sf)
+$g.DrawString('PRIME 1-HR', $fontTitle, $goldBrush, [System.Drawing.RectangleF]::new(48, 100, 416, 60), $sf)
+$cyanBrush = New-Brush 255 0 240 255
+$g.DrawString('RUSH EXPEDITED', $fontSub, $cyanBrush, [System.Drawing.RectangleF]::new(48, 160, 416, 40), $sf)
+$whiteBrush = New-Brush 255 255 255 255
+$g.DrawString('PRIORITY DISPATCH GUARANTEED', $fontSmall, $whiteBrush, [System.Drawing.RectangleF]::new(48, 205, 416, 30), $sf)
+for ($x = 80; $x -lt 430; $x += 10) {
+    $w = [System.Random]::new($x).Next(2, 6)
+    $g.FillRectangle($goldBrush, $x, 260, $w, 50)
+}
+$redLaser = New-Pen 220 255 50 50 3.0
+$g.DrawLine($redLaser, 60, 285, 450, 285)
+$g.DrawString('*RUSH-TRACK-9942*', $fontSmall, $cyanBrush, [System.Drawing.RectangleF]::new(48, 325, 416, 30), $sf)
+$g.Dispose()
+Save-Texture $bmp "box_priority.png"
+
+# ---------------------------------------------------------------------------
+# box_electronics (512): High-Tech Electronics & Microchips - Cyan/Blue
+# ---------------------------------------------------------------------------
+$bmp = [System.Drawing.Bitmap]::new(512, 512)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+$g.Clear((New-Color 255 12 28 52))
+$cyanPen = New-Pen 255 0 210 255 2.0
+for ($i = 0; $i -lt 16; $i++) {
+    $y = 32 * $i + 16
+    $g.DrawLine($cyanPen, 0, $y, 100, $y)
+    $g.DrawLine($cyanPen, 100, $y, 140, $y + 20)
+    $g.DrawLine($cyanPen, 412, $y, 512, $y)
+    $g.DrawLine($cyanPen, 372, $y + 20, 412, $y)
+}
+$chipBrush = New-Brush 255 20 40 70
+$g.FillRectangle($chipBrush, 120, 100, 272, 312)
+$chipBorder = New-Pen 255 0 240 255 4.0
+$g.DrawRectangle($chipBorder, 120, 100, 272, 312)
+$g.DrawString('ELECTRONICS', $fontTitle, $cyanBrush, [System.Drawing.RectangleF]::new(120, 120, 272, 50), $sf)
+$g.DrawString('FRAGILE / HIGH-TECH', $fontSub, $whiteBrush, [System.Drawing.RectangleF]::new(120, 180, 272, 40), $sf)
+$amberBrush = New-Brush 255 255 180 30
+$g.DrawString('STATIC SENSITIVE DEVICE', $fontSmall, $amberBrush, [System.Drawing.RectangleF]::new(120, 230, 272, 30), $sf)
+for ($x = 150; $x -lt 360; $x += 8) {
+    $w = [System.Random]::new($x + 40).Next(2, 5)
+    $g.FillRectangle($cyanBrush, $x, 280, $w, 40)
+}
+$g.DrawString('SKU: EL-9021-X', $fontSmall, $whiteBrush, [System.Drawing.RectangleF]::new(120, 340, 272, 30), $sf)
+$g.Dispose()
+Save-Texture $bmp "box_electronics.png"
+
+# ---------------------------------------------------------------------------
+# box_restock (512): Inbound Restock / Put-Away Crate - Emerald / Forest Green
+# ---------------------------------------------------------------------------
+$bmp = [System.Drawing.Bitmap]::new(512, 512)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+$g.Clear((New-Color 255 18 56 36))
+$limeBrush = New-Brush 255 60 220 110
+$limePen = New-Pen 255 60 220 110 5.0
+$g.DrawRectangle($limePen, 10, 10, 492, 492)
+$g.FillRectangle($limeBrush, 0, 0, 512, 36)
+$g.FillRectangle($limeBrush, 0, 476, 512, 36)
+$darkGreenText = New-Brush 255 10 35 20
+$g.DrawString('>>> INBOUND FREIGHT >>>', $fontSub, $darkGreenText, [System.Drawing.RectangleF]::new(0, 0, 512, 36), $sf)
+$g.DrawString('>>> RACK PUT-AWAY >>>', $fontSub, $darkGreenText, [System.Drawing.RectangleF]::new(0, 476, 512, 36), $sf)
+$cratePlate = New-Brush 255 12 40 25
+$g.FillRectangle($cratePlate, 60, 90, 392, 330)
+$g.DrawRectangle($limePen, 60, 90, 392, 330)
+$g.DrawString('RESTOCK', $fontTitle, $limeBrush, [System.Drawing.RectangleF]::new(60, 110, 392, 55), $sf)
+$g.DrawString('INVENTORY PUT-AWAY', $fontSub, $whiteBrush, [System.Drawing.RectangleF]::new(60, 175, 392, 40), $sf)
+$g.DrawString('BAY-TO-RACK REPLENISHMENT', $fontSmall, $limeBrush, [System.Drawing.RectangleF]::new(60, 230, 392, 30), $sf)
+for ($x = 90; $x -lt 420; $x += 9) {
+    $w = [System.Random]::new($x + 80).Next(2, 6)
+    $g.FillRectangle($limeBrush, $x, 280, $w, 45)
+}
+$g.DrawString('PALLET MANIFEST: INB-5520', $fontSmall, $whiteBrush, [System.Drawing.RectangleF]::new(60, 345, 392, 30), $sf)
+$g.Dispose()
+Save-Texture $bmp "box_restock.png"
+
+# ---------------------------------------------------------------------------
+# box_biohazard (512): Cryo-Medical / Biohazard - Clean White & Hazard Red
+# ---------------------------------------------------------------------------
+$bmp = [System.Drawing.Bitmap]::new(512, 512)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+$g.Clear((New-Color 255 240 242 245))
+$redBrush = New-Brush 255 210 30 30
+$redPen = New-Pen 255 210 30 30 6.0
+$g.DrawRectangle($redPen, 8, 8, 496, 496)
+$g.FillRectangle($redBrush, 0, 0, 512, 36)
+$g.FillRectangle($redBrush, 0, 476, 512, 36)
+$g.DrawString('CRYO-CONTAINMENT', $fontSub, $whiteBrush, [System.Drawing.RectangleF]::new(0, 0, 512, 36), $sf)
+$g.DrawString('TEMPERATURE CONTROLLED', $fontSub, $whiteBrush, [System.Drawing.RectangleF]::new(0, 476, 512, 36), $sf)
+$g.FillRectangle($redBrush, 236, 90, 40, 110)
+$g.FillRectangle($redBrush, 201, 125, 110, 40)
+$blackBrush = New-Brush 255 20 20 20
+$g.DrawString('PHARMA / BIO', $fontTitle, $redBrush, [System.Drawing.RectangleF]::new(40, 215, 432, 50), $sf)
+$g.DrawString('BIOHAZARD LEVEL 2', $fontSub, $blackBrush, [System.Drawing.RectangleF]::new(40, 270, 432, 35), $sf)
+for ($x = 80; $x -lt 430; $x += 9) {
+    $w = [System.Random]::new($x + 120).Next(2, 6)
+    $g.FillRectangle($blackBrush, $x, 320, $w, 40)
+}
+$g.DrawString('LOT: CRYO-MED-440', $fontSmall, $redBrush, [System.Drawing.RectangleF]::new(40, 380, 432, 30), $sf)
+$g.Dispose()
+Save-Texture $bmp "box_biohazard.png"
+
+# ---------------------------------------------------------------------------
 # pallet_wood (512): rough planks with grain and nails.
 # ---------------------------------------------------------------------------
 $bmp = [System.Drawing.Bitmap]::new(512, 512)

@@ -67,12 +67,34 @@ int TaskQueue::enqueueRandomPick(Grid& grid, double now, bool manual) {
 
     Task task;
     task.id = nextId_++;
+    task.orderId = task.id;
+    task.itemIndex = 1;
+    task.totalItems = 1;
+    task.type = TaskType::Pick;
     task.rackCell = rackCell;
     task.level = level;
     task.accessCell = access;
+    task.variant = slot.variant;
     task.status = TaskStatus::Pending;
     task.createdAt = now;
     setBayStation(task, chooseBayStation(nullptr));
+
+    static const char* kSkus[5] = {
+        "Eco-Clean Pack",
+        "Alloy Rotor Assembly",
+        "Thermal Flightsuit",
+        "CyberGlow VR Optics",
+        "Cryo-Insulin Bio-Vials",
+    };
+    static const char* kCustomers[4] = {
+        "OmniRetail Direct",
+        "Apex Logistics",
+        "CyberDynamics Corp",
+        "Nova Prime Fulfill",
+    };
+    std::snprintf(task.skuName, sizeof(task.skuName), "%s", kSkus[task.variant % 5]);
+    std::snprintf(task.customerName, sizeof(task.customerName), "%s", kCustomers[task.id % 4]);
+
     tasks_.push_back(task);
 
     std::printf("[orders] #%d queued (%s): R(%d,%d,L%d) via access (%d,%d)\n",
@@ -99,12 +121,21 @@ int TaskQueue::enqueueSpecificPick(Grid& grid, Int2 rackCell, int level, double 
 
     Task task;
     task.id = nextId_++;
+    task.orderId = task.id;
+    task.itemIndex = 1;
+    task.totalItems = 1;
+    task.type = TaskType::Pick;
     task.rackCell = rackCell;
     task.level = level;
     task.accessCell = access;
+    task.variant = slot.variant;
     task.status = TaskStatus::Pending;
     task.createdAt = now;
     setBayStation(task, chooseBayStation(nullptr));
+
+    std::snprintf(task.customerName, sizeof(task.customerName), "Direct Select Client");
+    std::snprintf(task.skuName, sizeof(task.skuName), "Custom SKU #%04d", task.id);
+
     tasks_.push_back(task);
 
     std::printf("[orders] #%d queued (%s pick): R(%d,%d,L%d) via access (%d,%d)\n",
@@ -112,6 +143,178 @@ int TaskQueue::enqueueSpecificPick(Grid& grid, Int2 rackCell, int level, double 
                 level, access.x, access.z);
     std::fflush(stdout);
     return task.id;
+}
+
+int TaskQueue::enqueueRushPick(Grid& grid, double now, bool manual) {
+    std::vector<std::pair<Int2, int>> candidates;
+    for (const Int2& rack : grid.rackCells()) {
+        for (int level = cfg::kRobotMinPickLevel; level < grid.levels(); ++level) {
+            if (isPickable(grid, rack, level)) {
+                candidates.emplace_back(rack, level);
+            }
+        }
+    }
+    if (candidates.empty()) {
+        return -1;
+    }
+    std::uniform_int_distribution<int> pick(0, static_cast<int>(candidates.size()) - 1);
+    const auto [rackCell, level] = candidates[pick(rng_)];
+    const Int2 access = grid.accessCell(rackCell.x, rackCell.z);
+    if (access.x < 0) {
+        return -1;
+    }
+
+    Slot& slot = grid.slot(rackCell.x, rackCell.z, level);
+    slot.reserved = true;
+    slot.variant = 3;  // Prime Rush gold/purple package texture
+
+    Task task;
+    task.id = nextId_++;
+    task.type = TaskType::Rush;
+    task.orderId = task.id;
+    task.itemIndex = 1;
+    task.totalItems = 1;
+    task.rackCell = rackCell;
+    task.level = level;
+    task.accessCell = access;
+    task.variant = 3;
+    task.isRush = true;
+    task.slaSeconds = 25.0f;
+    task.status = TaskStatus::Pending;
+    task.createdAt = now;
+    setBayStation(task, chooseBayStation(nullptr));
+    std::snprintf(task.customerName, sizeof(task.customerName), "Apex Prime VIP");
+    std::snprintf(task.skuName, sizeof(task.skuName), "Quantum Neural Core");
+
+    tasks_.push_back(task);
+    std::printf("[orders] VIP RUSH ORDER #%d queued (%s): R(%d,%d,L%d) [SLA 25.0s]\n",
+                task.id, manual ? "manual" : "auto", rackCell.x, rackCell.z, level);
+    std::fflush(stdout);
+    return task.id;
+}
+
+int TaskQueue::enqueueInboundRestock(Grid& grid, double now, std::uint8_t variant, bool manual) {
+    (void)manual;
+    std::vector<std::pair<Int2, int>> candidates;
+    for (const Int2& rack : grid.rackCells()) {
+        for (int level = cfg::kRobotMinPickLevel; level < grid.levels(); ++level) {
+            const Slot& s = grid.slot(rack.x, rack.z, level);
+            if (!s.occupied && !s.reserved) {
+                candidates.emplace_back(rack, level);
+            }
+        }
+    }
+    if (candidates.empty()) {
+        return -1;
+    }
+    std::uniform_int_distribution<int> pick(0, static_cast<int>(candidates.size()) - 1);
+    const auto [rackCell, level] = candidates[pick(rng_)];
+    const Int2 access = grid.accessCell(rackCell.x, rackCell.z);
+    if (access.x < 0) {
+        return -1;
+    }
+
+    Slot& slot = grid.slot(rackCell.x, rackCell.z, level);
+    slot.reserved = true;
+
+    Task task;
+    task.id = nextId_++;
+    task.type = TaskType::InboundRestock;
+    task.orderId = task.id;
+    task.itemIndex = 1;
+    task.totalItems = 1;
+    task.rackCell = rackCell;
+    task.level = level;
+    task.accessCell = access;
+    task.variant = variant;
+    task.isInbound = true;
+    task.isRush = false;
+    task.status = TaskStatus::Pending;
+    task.createdAt = now;
+    setBayStation(task, chooseBayStation(nullptr));
+    std::snprintf(task.customerName, sizeof(task.customerName), "Inbound Freight Logistics");
+    std::snprintf(task.skuName, sizeof(task.skuName), "Bulk Replenishment Crate #%04d", task.id);
+
+    tasks_.push_back(task);
+    std::printf("[orders] INBOUND RESTOCK #%d queued: Bay station %d -> Rack (%d,%d,L%d)\n",
+                task.id, task.bayStation, rackCell.x, rackCell.z, level);
+    std::fflush(stdout);
+    return task.id;
+}
+
+int TaskQueue::enqueueBatchOrder(Grid& grid, double now, int itemCount, bool manual) {
+    (void)manual;
+    itemCount = std::max(2, std::min(itemCount, 3));
+    std::vector<std::pair<Int2, int>> candidates;
+    for (const Int2& rack : grid.rackCells()) {
+        for (int level = cfg::kRobotMinPickLevel; level < grid.levels(); ++level) {
+            if (isPickable(grid, rack, level)) {
+                candidates.emplace_back(rack, level);
+            }
+        }
+    }
+    if (static_cast<int>(candidates.size()) < itemCount) {
+        return -1;
+    }
+
+    std::shuffle(candidates.begin(), candidates.end(), rng_);
+
+    const int batchOrderId = nextOrderId_++;
+    const int baseStation = chooseBayStation(nullptr);
+
+    static const struct {
+        const char* sku;
+        std::uint8_t variant;
+    } kBatchItems[3] = {
+        {"CyberGlow Sensor Kit", 4},  // Electronics
+        {"Cryo-Battery Pack", 6},     // Medical/Cryo
+        {"Alloy Rotor Unit", 1},      // Cardboard B
+    };
+
+    for (int i = 0; i < itemCount; ++i) {
+        const auto [rackCell, level] = candidates[i];
+        const Int2 access = grid.accessCell(rackCell.x, rackCell.z);
+        if (access.x < 0) continue;
+
+        Slot& slot = grid.slot(rackCell.x, rackCell.z, level);
+        slot.reserved = true;
+        slot.variant = kBatchItems[i % 3].variant;
+
+        Task task;
+        task.id = nextId_++;
+        task.type = TaskType::BatchPick;
+        task.orderId = batchOrderId;
+        task.itemIndex = i + 1;
+        task.totalItems = itemCount;
+        task.rackCell = rackCell;
+        task.level = level;
+        task.accessCell = access;
+        task.variant = slot.variant;
+        task.status = TaskStatus::Pending;
+        task.createdAt = now;
+        const int station = (baseStation + i) % cfg::kBayStationCount;
+        setBayStation(task, station);
+        std::snprintf(task.customerName, sizeof(task.customerName), "CyberDynamics Ent.");
+        std::snprintf(task.skuName, sizeof(task.skuName), "%s", kBatchItems[i % 3].sku);
+
+        tasks_.push_back(task);
+    }
+
+    std::printf("[orders] MULTI-ITEM BATCH ORDER #%d queued (%d items) for CyberDynamics\n",
+                batchOrderId, itemCount);
+    std::fflush(stdout);
+    return batchOrderId;
+}
+
+const Task* TaskQueue::activeRushTask() const {
+    for (const Task& task : tasks_) {
+        if (task.isRush && (task.status == TaskStatus::Assigned ||
+                            task.status == TaskStatus::Picked ||
+                            task.status == TaskStatus::Pending)) {
+            return &task;
+        }
+    }
+    return nullptr;
 }
 
 int TaskQueue::chooseTaskForRobot(const Grid& grid,
@@ -122,6 +325,33 @@ int TaskQueue::chooseTaskForRobot(const Grid& grid,
     int bestRobot = -1;
     int bestCost = std::numeric_limits<int>::max();
     Int2 bestAccess = task.accessCell;
+
+    if (task.type == TaskType::InboundRestock) {
+        for (const Robot& robot : robots) {
+            if (robot.state != RobotState::Idle || robot.taskId >= 0 ||
+                robot.battery < cfg::kRobotLowBatteryThreshold) {
+                continue;
+            }
+            const std::vector<Int2> blocked =
+                reservations != nullptr ? reservations->blockedCellsFor(robot.id)
+                                        : std::vector<Int2>{};
+            const std::vector<Int2> soft =
+                reservations != nullptr ? reservations->softCellsFor(robot.id)
+                                        : std::vector<Int2>{};
+            const PathResult route =
+                findRobotPath(grid, robot.cell, task.bayAccessCell, blocked, soft);
+            if (!route.found) {
+                continue;
+            }
+            if (route.cost < bestCost ||
+                (route.cost == bestCost && robot.id < bestRobot)) {
+                bestCost = route.cost;
+                bestRobot = robot.id;
+            }
+        }
+        pathCost = bestCost;
+        return bestRobot;
+    }
 
     const std::vector<Int2> candidates =
         grid.accessCandidates(task.rackCell.x, task.rackCell.z);
@@ -221,7 +451,15 @@ void TaskQueue::update(double now,
         }
     }
 
-    // Oldest pending first. For each order, pick the idle robot whose A* route
+    // Prioritize Rush tasks among pending orders
+    std::stable_sort(tasks_.begin(), tasks_.end(), [](const Task& a, const Task& b) {
+        if (a.status == TaskStatus::Pending && b.status == TaskStatus::Pending) {
+            if (a.isRush != b.isRush) return a.isRush > b.isRush;
+        }
+        return false;
+    });
+
+    // Oldest pending first (with Rush prioritized). For each order, pick the idle robot whose A* route
     // to the rack access cell is shortest (not straight-line distance).
     for (Task& task : tasks_) {
         if (task.status != TaskStatus::Pending) {
@@ -247,17 +485,29 @@ void TaskQueue::update(double now,
             continue;
         }
 
-        if (!assignPickTask(*robot, grid, task.id, task.rackCell, task.level,
-                            task.accessCell, task.bayAccessCell, task.bayCell,
-                            reservations)) {
+        bool assigned = false;
+        if (task.type == TaskType::InboundRestock) {
+            assigned = assignRestockTask(*robot, grid, task.id, task.rackCell, task.level,
+                                         task.accessCell, task.bayAccessCell, task.bayCell,
+                                         task.variant, reservations);
+        } else {
+            assigned = assignPickTask(*robot, grid, task.id, task.rackCell, task.level,
+                                      task.accessCell, task.bayAccessCell, task.bayCell,
+                                      reservations);
+            if (assigned && task.isRush) {
+                robot->isRush = true;
+            }
+        }
+        if (!assigned) {
             continue;
         }
 
         task.status = TaskStatus::Assigned;
         task.robotId = robotId;
         task.assignedAt = now;
-        std::printf("[dispatch] #%d -> robot #%d (%d-cell route)\n",
-                    task.id, robotId, pathCost);
+        std::printf("[dispatch] #%d (%s) -> robot #%d (%d-cell route)\n",
+                    task.id, task.isRush ? "RUSH" : (task.isInbound ? "RESTOCK" : "PICK"),
+                    robotId, pathCost);
         std::fflush(stdout);
     }
 }
@@ -271,9 +521,11 @@ void TaskQueue::onPicked(int taskId, Grid& grid, double now) {
     task->status = TaskStatus::Picked;
     task->pickedAt = now;
 
-    Slot& slot = grid.slot(task->rackCell.x, task->rackCell.z, task->level);
-    slot.occupied = false;
-    slot.reserved = false;
+    if (task->type != TaskType::InboundRestock) {
+        Slot& slot = grid.slot(task->rackCell.x, task->rackCell.z, task->level);
+        slot.occupied = false;
+        slot.reserved = false;
+    }
 }
 
 const Task* TaskQueue::onCompleted(int taskId, double now) {

@@ -1565,3 +1565,198 @@ ctest --test-dir build -C Release --output-on-failure
 .\warehouse_twin.exe --robots 20 --frames 300
 .\warehouse_twin.exe --robots 20 --stress --stress-seconds 10
 ```
+
+---
+
+## Phase 17 — Demonstrative Order Types & Fulfillment Workflows
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- **High-Impact Package Textures:**
+  - 4 new distinct 512x512 textures generated with `System.Drawing`:
+    - `box_priority.png`: Royal purple and gold high-priority Prime Rush parcel with gold hazard borders and expedited laser barcode.
+    - `box_electronics.png`: Deep navy/cyan high-tech carton with animated circuit board traces, chip plate, and "ELECTRONICS / FRAGILE" branding.
+    - `box_restock.png`: Heavy-duty emerald green industrial crate with directional chevron arrows and "INBOUND RESTOCK / PUT-AWAY" markings.
+    - `box_biohazard.png`: Clean medical white container with crimson hazard trim, red cross emblem, and "CRYO / MEDICAL BIOHAZARD" classification.
+  - Manifest updated to 21 textures; loaded automatically with 8x anisotropic filtering and mipmapping.
+
+- **VIP "Prime 1-Hour" Rush Orders (`R`):**
+  - Instant dispatch with 25.0s SLA clock banner.
+  - Fast rotating cyan/magenta alternating strobe beacon, volumetric beam cone, and glow billboard.
+  - Path polyline overlay glows radiant gold instead of green.
+  - Level-10 VIP traffic preemption in `computePriority` and `trafficPriority`: other robots yield at intersections and give way to the rush shuttle.
+
+- **Inbound Restocking / Put-Away Orders (`I`):**
+  - Two-way warehouse flow: freight crates arrive at the bay conveyor; idle shuttles navigate to the bay, pick up the freight crate, carry it into the aisles, lift to the target shelf level, and put the crate away into an empty slot.
+  - Rack slots dynamically become occupied with the new package texture upon storage.
+
+- **Multi-Item Customer Batch Consolidation (`K`):**
+  - Coordinated multi-item batch orders (e.g., CyberDynamics Enterprise) dispatching multiple shuttles in parallel to retrieve distinct SKUs and consolidate them at adjacent bay stations.
+  - Completion detection and consolidation feed in the event log.
+
+- **Live Orders Manifest Board & HUD Enhancements:**
+  - Dedicated Live Orders Board rendered under the throughput graph showing active order IDs, SKU labels, customer names, assigned shuttles, and live progress.
+  - Floating top-center VIP Rush SLA banner with live countdown progress bar and severity-based coloring.
+  - Enriched robot telemetry card displaying active SKU name, client, and order type tag.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| VIP Rush Orders trigger strobe beacon and gold path | PASS | `R` triggers cyan/magenta strobe, gold polyline, and Level-10 traffic priority |
+| Inbound Restock carries crate from Bay into empty rack | PASS | `I` sends shuttle to Bay, picks up freight crate, transports to rack, lifts and stores |
+| Coordinated Batch Orders consolidate at adjacent bays | PASS | `K` dispatches multi-item order to distinct robots with shared order ID |
+| 21/21 textures load with 0 fallbacks | PASS | `warehouse_twin.exe --frames 120` reports 21/21 textures loaded cleanly |
+| All 13 CTest unit tests pass | PASS | 13/13 tests pass in 0.84 s |
+
+---
+
+## Phase 18 — Dynamic Conveyor Belt Transport, Loading Dock Bay & 3D Delivery Truck
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- **Full Spectrum Rack Texture Seeding:**
+  - Updated inventory population in `Grid::fillInventory` to uniformly seed across all 7 box variants (Cardboard A/B/C, Prime Rush purple/gold, Electronics navy/cyan, Inbound Restock emerald green, Medical Biohazard clean white/red).
+  - All shelves across all aisles now visibly display diverse, vibrant, high-contrast package designs from application launch.
+
+- **Continuous Dynamic Conveyor Belt Movement:**
+  - Replaced static slot drops with physically simulated, continuous conveyor package transport (`ConveyorBox`):
+    - When robots complete a drop at any bay station ($X = 32.25\text{ m}$), a package is dynamically placed onto the conveyor rollers at `kConveyorBeltY`.
+    - Packages smoothly advance at $1.35\text{ m/s}$ along $+X$ toward the dock portal with anti-clipping collision spacing on identical lanes.
+    - Extended conveyor belt geometry and dual steel guide rails all the way from cell $X=21$ out to the loading dock transfer threshold ($X = 36.75\text{ m}$).
+
+- **Exterior Loading Dock Portal & Exterior Apron:**
+  - Cut an authentic $11.2\text{ m} \times 3.8\text{ m}$ loading dock portal portal into the warehouse east wall ($Z \in [2.40\text{ m}, 13.60\text{ m}]$, $Y \in [0.0\text{ m}, 3.80\text{ m}]$) directly aligned with the 7 conveyor lines.
+  - Added yellow/black hazard safety stripes on the overhead portal lintel and vertical jambs.
+  - Paved a $34.0\text{ m} \times 27.0\text{ m}$ concrete exterior truck loading dock yard and apron stretching from $X = 37.5\text{ m}$ to $X = 71.5\text{ m}$, fully visible from inside the warehouse.
+
+- **Fully Modeled 3D Logistics Delivery Truck & State Machine:**
+  - Custom detailed 3D delivery truck rendered with immediate-mode GL primitives:
+    - **Cargo Trailer**: Corrugated aluminum walls, ceiling, front bulkhead, chassis rails, vertical black rubber dock bumpers, and a steel cargo bed floor ($Y = 0.70\text{ m}$) seamlessly flush with the warehouse conveyor belt.
+    - **Animated Roll-Up Shutter Door**: Smoothly rolls up when docking and rolls down before departure.
+    - **Live Cargo Staging**: Packages that roll off the end of the conveyor are transferred directly into the truck bed, neatly stacked in 2 columns and 3+ rows displaying each package's actual variant texture.
+    - **Tractor Cab**: Industrial cobalt blue cab, angled tinted glass windshield, side windows, chrome front grille, heavy-duty chrome bumper, and dual tall chrome vertical exhaust stacks.
+    - **Heavy-Duty Wheels**: 6 pairs of wheels (front steering axle and dual tandem trailer axles) with dark rubber tires and metallic silver hubcaps.
+    - **Functional Lighting**: Glowing red LED tail lights that illuminate when docked or braking, bright white backup reverse lamps, and dual forward headlights.
+    - **Exhaust Particles & Sound FX**: Puffs of diesel exhaust smoke float from the dual exhaust stacks upon acceleration, and positional backup beeper sounds chime while reversing into the bay.
+  - **Automated & Manual Logistics Lifecycle**:
+    - `Docked`: Parked at $X = 37.40\text{ m}$ with rear door open, receiving packages from the conveyor. Automatically dispatches when reaching capacity (6 orders), or immediately upon pressing `U`.
+    - `Departing`: Rear roll-up door seals shut, dual exhaust stacks puff smoke, and truck accelerates forward to $X = 66.0\text{ m}$ onto the delivery road.
+    - `Away`: Brief turnaround delay while on route to the regional fulfillment center.
+    - `Approaching`: Next inbound/outbound truck reverses back down the dock apron with pulsing backup beepers and white reverse lights, docks flush against the bay, opens its doors, and prepares for new cargo.
+
+- **Controls & UI Integration:**
+  - Hotkey `U`: Dispatch Delivery Truck.
+  - Right-click GLUT Context Menu: "Dispatch Delivery Truck (U)".
+  - Live HUD Manifest and Help Overlay updated with truck dispatch key and live loading status.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Rack packages exhibit diverse textures | PASS | `fillInventory` distributes variants 0..6 uniformly; verified in simulation and `test_grid` |
+| Conveyor belts physically move packages | PASS | `updateConveyorAndTruck` advances packages at $1.35\text{ m/s}$ toward dock portal with lane spacing |
+| Loading dock opening visible in East wall | PASS | $11.2\text{ m} \times 3.8\text{ m}$ portal with hazard trim opens to exterior apron |
+| 3D delivery truck docked, collects cargo, departs and returns | PASS | Full FSM (`Docked` $\rightarrow$ `Departing` $\rightarrow$ `Away` $\rightarrow$ `Approaching`), visible loaded cargo, animated door, wheels, lights, exhaust, and backup beeper |
+| Hotkey `U` and Context Menu dispatch truck | PASS | Pressing `U` or selecting menu dispatches docked truck with live HUD event log notification |
+| All 13 CTest unit tests pass | PASS | 100% tests passed (`ctest --test-dir build -C Release`) |
+| 4500-frame extended smoke run completes cleanly | PASS | Verified picks, drops, and simulation determinism at 60 Hz |
+
+---
+
+## Phase 19 — Custom GLSL 3D Truck Shader Pipeline
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- **Custom GLSL Shader Pipeline (`TruckShader`):**
+  - Designed and implemented a dedicated GLSL 1.20 shader program ([`src/render/truck_shader.h`](file:///C:/Users/graph/Desktop/Warey/src/render/truck_shader.h) and [`src/render/truck_shader.cpp`](file:///C:/Users/graph/Desktop/Warey/src/render/truck_shader.cpp)).
+  - Zero external dependencies: dynamically resolves core OpenGL 2.0+ shader entry points (`glCreateShader`, `glShaderSource`, `glCompileShader`, `glCreateProgram`, `glAttachShader`, `glLinkProgram`, `glUseProgram`, `glGetUniformLocation`, `glUniform*`) via `wglGetProcAddress`.
+  - Automatic fallback: if shader compilation or extension loading ever fails on older drivers, seamlessly falls back to the fixed-function lighting pipeline without crashing.
+
+- **Automotive Material Models & Physically-Based Shading Approximations:**
+  - **Automotive Clearcoat Metallic Enamel (`TruckMaterial::Paint`):**
+    - Two-layer Blinn-Phong lighting: deep saturated base pigment + metallic fleck sparkle shifting toward azure at glancing angles + sharp specular clearcoat top layer.
+    - Schlick's Fresnel reflection approximation calculating grazing-angle sky/ground reflection.
+  - **Mirror Polished Chrome (`TruckMaterial::Chrome`):**
+    - Specular exponent 96+ with procedural horizon reflection map on vertical exhaust stacks, front grille, heavy-duty bumper, and wheel hubcaps.
+    - Thermal heat-tempered gradient near exhaust stack tips shifting to subtle gold/blue hues.
+  - **Brushed Corrugated Aluminum (`TruckMaterial::TrailerAluminum`):**
+    - Procedural ribbed micro-corrugation surface normal modulation with anisotropic highlight lines.
+  - **Heavy-Duty Matte Rubber (`TruckMaterial::Rubber`):**
+    - High roughness with minimal specular reflection and soft rim curvature for tires and dock bumpers.
+  - **Tinted Automotive Glass (`TruckMaterial::Glass`):**
+    - Dark cabin tint combined with strong Fresnel sky reflections for windshield and side windows.
+  - **Self-Illuminated Pulsing LEDs (`TruckMaterial::Emissive`):**
+    - High-luminance emissive bloom with dynamic pulse modulation for tail lights, reverse lamps, and headlights.
+  - **Trailer Interior Cargo Floor & Diamond Plate Tread (`TruckMaterial::CargoFloor`):**
+    - Procedural cross-hatch diamond steel tread plate pattern with directional metallic glints and scuff marks, blending seamlessly with texture mapping.
+  - **Galvanized Steel Interior Walls & E-Tracks (`TruckMaterial::InteriorWall`):**
+    - Procedural zinc spangle galvanized sheet pattern with horizontal safety yellow and steel E-track tie-down rail bands and dark scuff liner baseboard.
+  - **Reinhard Tone Mapping & Texture Color Blending:**
+    - Tone curve compression eliminates saturated white blowout across the trailer bed and walls under high ambient/sunlight.
+  - **Wheel Clearance Fix:**
+    - Adjusted trailer tandem wheel radii and height to sit completely beneath the cargo bed floor ($Y = 0.70\text{ m}$), eliminating interior wheel box clipping.
+  - **Loading Dock & Truck Camera Mode (`CameraMode::DockView`, Key `6`):**
+    - Dedicated 360-degree orbit camera focused on the delivery truck and loading dock exterior, accessible via hotkey `6` or right-click menu.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| GLSL truck shader compiles and links cleanly | PASS | `[shader] Custom 3D Truck Shader pipeline initialized (GLSL 1.20 automotive clearcoat & chrome)` logged |
+| Automotive clearcoat, chrome, rubber, and glass materials rendered | PASS | Integrated across all components in `App::renderDeliveryTruck()` |
+| Fixed-function fallback preserves robustness | PASS | Checked with `isAvailable()` guards and standard material fallbacks |
+| Trailer interior diamond plate and galvanized walls rendered without blowout | PASS | Reinhard tone mapping + CargoFloor/InteriorWall shaders active |
+| Wheel geometry clearance beneath trailer bed | PASS | Wheel top reaches $0.61\text{ m} < 0.70\text{ m}$ bed |
+| Camera Mode 6 allows 360° orbit around truck | PASS | Key `6` and right-click menu switch to `DockView` OrbitCamera |
+| All 13 CTest unit tests pass | PASS | 100% tests passed (`ctest --test-dir build -C Release`) |
+| Smoke test passes | PASS | `warehouse_twin.exe --frames 180` verified at 60 FPS |
+
+---
+
+## Phase 20 — 3-Bay Loading Dock Alignment & Multi-Truck Logistics Fleet
+
+**Status: complete** (2026-10-26)
+
+### What was built
+
+- **3-Bay Loading Dock Layout & Alignment:**
+  - Expanded east warehouse dock portal to $11.7\text{ m} \times 3.8\text{ m}$ ($Z = 2.40\text{ m} \dots 14.10\text{ m}$).
+  - Aligned 3 dedicated loading bays with mathematical symmetry across the conveyor system:
+    - **Bay 1 (North):** $Z = 4.50\text{ m}$ (serviced by conveyor lines $z=2$ at $3.75\text{ m}$ and $z=3$ at $5.25\text{ m}$).
+    - **Bay 2 (Center):** $Z = 8.25\text{ m}$ (serviced by conveyor line $z=5$ at $8.25\text{ m}$, flanked by $z=4$ and $z=6$).
+    - **Bay 3 (South):** $Z = 12.00\text{ m}$ (serviced by conveyor lines $z=7$ at $11.25\text{ m}$ and $z=8$ at $12.75\text{ m}$).
+  - Uniform $3.75\text{ m}$ center-to-center bay spacing with $1.15\text{ m}$ clearance between trailers and $0.80\text{ m}$ outer margins.
+  - Flush dock alignment at $X = 37.40\text{ m}$ with bed floor height at $Y = 0.70\text{ m}$, level with warehouse conveyors.
+
+- **Multi-Truck Fleet Simulation & Livery:**
+  - Fleet of three distinct 3D semi-trailer delivery trucks:
+    - **Truck #101 (Bay 1):** Automotive metallic Crimson Red clearcoat (`#D91E26`).
+    - **Truck #102 (Bay 2):** Automotive metallic Cobalt Blue clearcoat (`#1461E0`).
+    - **Truck #103 (Bay 3):** Automotive metallic Emerald Green clearcoat (`#149E52`).
+  - Independent FSM state machines (`Docked`, `Departing`, `Away`, `Approaching`), timers, and live cargo staging per truck.
+  - Automatic conveyor package routing: cartons gliding down any of the 7 conveyor belts detect and load into the aligned docked truck.
+  - Smart fleet dispatching: hotkey `U` or context menu selects the docked truck with the most loaded cargo.
+
+- **Exterior Dock Markings & Safety Architecture:**
+  - Painted high-visibility yellow pavement guide lines for all 3 bays ($X = 37.6\text{ m} \dots 52.0\text{ m}$) with dock stop-bars.
+  - Added heavy-duty steel safety bollards with hazard stripes dividing the 3 dock bays along the warehouse exterior wall.
+  - Updated Camera Mode 6 (`CameraMode::DockView`) orbit framing to capture the entire 3-truck bay lineup in a single 360° panorama.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| 3 trucks rendered and aligned at bays 1, 2, and 3 | PASS | Centered at $Z = 4.50\text{ m}, 8.25\text{ m}, 12.00\text{ m}$; flush at $X = 37.40\text{ m}$ |
+| Distinct metallic clearcoat liveries (Red, Blue, Green) | PASS | Custom `cabColor` modulated through GLSL `TruckMaterial::Paint` shader |
+| Independent cargo staging and conveyor loading | PASS | Boxes transfer to closest aligned docked truck based on belt $Z$ position |
+| Exterior pavement guide stripes and divider bollards | PASS | Rendered on concrete apron and dock threshold in `Environment` |
+| Dock camera mode 6 frames all 3 trucks | PASS | Centered at $\{44.0, 2.2, 8.25\}$, distance $18.0\text{ m}$ |
+| All 13 unit tests pass | PASS | 100% tests passed (`ctest --test-dir build -C Release`) |
+| Smoke test passes | PASS | `warehouse_twin.exe --frames 180` verified at 60 FPS |

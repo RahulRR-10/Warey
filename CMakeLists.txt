@@ -51,6 +51,7 @@ add_executable(warehouse_twin
     src/render/lighting.cpp
     src/render/robot_model.cpp
     src/render/textures.cpp
+    src/render/truck_shader.cpp
     src/sim/grid.cpp
     src/sim/pathfinding.cpp
     src/sim/reservation.cpp

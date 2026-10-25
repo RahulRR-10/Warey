@@ -185,6 +185,58 @@ int main() {
     expect(std::adjacent_find(autoKeys.begin(), autoKeys.end()) == autoKeys.end(),
            "auto-generated orders never reserve the same slot twice");
 
+    // Demonstrative Order Types: Rush, Inbound Restock, Batch
+    {
+        Grid demoGrid;
+        demoGrid.generate();
+        TaskQueue demoQueue;
+        demoQueue.reset(20261025u, 0.0);
+        demoQueue.setAutoRate(0.0);
+
+        // 1. VIP Rush Order
+        const int rushId = demoQueue.enqueueRushPick(demoGrid, 0.0, true);
+        expect(rushId > 0, "rush order enqueued");
+        const Task* rushTask = demoQueue.findTask(rushId);
+        expect(rushTask != nullptr && rushTask->isRush, "rush task has isRush flag");
+        expect(rushTask->slaSeconds == 25.0f, "rush task has 25s SLA");
+        expect(rushTask->variant == 3, "rush task has gold/purple parcel variant 3");
+        expect(demoQueue.hasActiveRush(), "queue reports active rush order");
+
+        // 2. Inbound Restock Order
+        const int restockId = demoQueue.enqueueInboundRestock(demoGrid, 0.0, 5, true);
+        expect(restockId > 0, "inbound restock order enqueued");
+        const Task* restockTask = demoQueue.findTask(restockId);
+        expect(restockTask != nullptr && restockTask->isInbound, "restock task has isInbound flag");
+        expect(restockTask->variant == 5, "restock task has crate variant 5");
+        expect(demoGrid.slot(restockTask->rackCell.x, restockTask->rackCell.z, restockTask->level).reserved,
+               "target empty rack slot is reserved for restock");
+
+        // 3. Multi-Item Batch Order
+        const int batchOrderId = demoQueue.enqueueBatchOrder(demoGrid, 0.0, 2, true);
+        expect(batchOrderId > 0, "batch order enqueued");
+        int batchItemsFound = 0;
+        for (const Task& t : demoQueue.tasks()) {
+            if (t.orderId == batchOrderId) {
+                expect(t.type == TaskType::BatchPick, "task type is BatchPick");
+                expect(t.totalItems == 2, "batch totalItems is 2");
+                ++batchItemsFound;
+            }
+        }
+        expect(batchItemsFound == 2, "batch order created 2 coordinated tasks");
+
+        // 4. Dispatch prioritization: rush task should be assigned to first idle robot
+        std::vector<Robot> demoRobots;
+        for (int i = 0; i < 4; ++i) {
+            Robot r;
+            initRobot(r, i + 1, Int2{cfg::kRobotSpawnCells[i][0], cfg::kRobotSpawnCells[i][1]}, demoGrid);
+            demoRobots.push_back(r);
+        }
+        demoQueue.update(1.0, dt, demoGrid, demoRobots);
+        const Task* assignedRush = demoQueue.findTask(rushId);
+        expect(assignedRush->status == TaskStatus::Assigned, "rush task is assigned immediately");
+        expect(demoRobots[assignedRush->robotId - 1].isRush, "assigned robot inherits isRush flag");
+    }
+
     if (failures != 0) {
         std::fprintf(stderr, "tasks tests: %d failure(s)\n", failures);
         return 1;

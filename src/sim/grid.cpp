@@ -192,7 +192,7 @@ void Grid::findAccessCells() {
 void Grid::fillInventory() {
     std::mt19937 rng(cfg::kInventorySeed);
     std::bernoulli_distribution occupied(static_cast<double>(cfg::kRackFillRatio));
-    std::uniform_int_distribution<int> variant(0, 2);
+    std::uniform_int_distribution<int> variant(0, 6);
 
     for (const Int2& rack : rackCells_) {
         for (int level = 0; level < levels(); ++level) {

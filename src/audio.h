@@ -56,6 +56,7 @@ public:
     // One-shot triggers
     void playPick(const Vec3& worldPos);
     void playDrop(const Vec3& worldPos);
+    void playBackupBeep(const Vec3& worldPos = Vec3{0.0f, 0.0f, 0.0f});
     void playUIClick();
 
     // Volume & mute controls

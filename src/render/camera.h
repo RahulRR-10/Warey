@@ -59,6 +59,12 @@ public:
     float yawDeg() const { return yawDeg_; }
     float pitchDeg() const { return pitchDeg_; }
 
+    void setTarget(const Vec3& target) { target_ = target; }
+    void setCenter(const Vec3& center) { target_ = center; }
+    void setDistance(float distance) { distance_ = distance; }
+    void setYawDeg(float yaw) { yawDeg_ = yaw; }
+    void setPitchDeg(float pitch) { pitchDeg_ = pitch; }
+
 private:
     Vec3 target_;
     float yawDeg_ = cfg::kOverviewStartYawDeg;
@@ -165,6 +171,7 @@ enum class CameraMode {
     Chase = 3,
     FreeFly = 4,
     Flythrough = 5,
+    DockView = 6,
 };
 
 class CameraController {
@@ -208,6 +215,7 @@ private:
     ChaseCamera chase_;
     FreeFlyCamera freeFly_;
     FlythroughCamera flythrough_;
+    OrbitCamera dock_;
 
     CameraMode mode_ = CameraMode::Overview;
     int selectedRobotIndex_ = 0;

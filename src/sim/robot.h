@@ -27,6 +27,14 @@ enum class RobotState : std::uint8_t {
     Charging,
     Broken,
     Waiting,
+    ToInboundBay,
+    PickBay,
+    WaitForRack,
+    ToRackRestock,
+    AlignRestock,
+    LiftUpRestock,
+    DropRack,
+    LiftDownRestock,
 };
 
 enum class RobotEventType : std::uint8_t {
@@ -34,6 +42,8 @@ enum class RobotEventType : std::uint8_t {
     Picked,
     Dropped,
     Failed,
+    InboundPicked,
+    Restocked,
 };
 
 struct RobotEvent {
@@ -63,6 +73,8 @@ struct Robot {
     float battery = 1.0f;     // 0..1
     RobotState state = RobotState::Idle;
     int taskId = -1;
+    bool isRush = false;
+    bool isRestock = false;
     bool carrying = false;
     std::uint8_t carriedVariant = 0;  // 0..2 selects box_cardboard_a/b/c
 
@@ -105,6 +117,18 @@ bool assignPickTask(Robot& robot,
                     Int2 bayAccessCell,
                     Int2 bayDropCell,
                     ReservationManager* reservations = nullptr);
+
+// Assigns an inbound restocking task: drives to bay, picks crate, carries to rack, lifts and stores.
+bool assignRestockTask(Robot& robot,
+                       const Grid& grid,
+                       int taskId,
+                       Int2 rackCell,
+                       int level,
+                       Int2 accessCell,
+                       Int2 bayAccessCell,
+                       Int2 bayPickCell,
+                       std::uint8_t variant,
+                       ReservationManager* reservations = nullptr);
 
 // Sends an idle robot to its dedicated parking cell. Returns true when the
 // robot is already there or a route was started.

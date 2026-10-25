@@ -220,6 +220,114 @@ void Hud::renderThroughputGraph(float x, float y, float w, float h,
     drawBitmapString(x + w - 85.0f, y + h - 11.0f, GLUT_BITMAP_HELVETICA_10, buf);
 }
 
+void Hud::renderOrdersBoard(float x, float y, float w, float h,
+                           const TaskQueue& tasks, double simTime) const {
+    (void)simTime;
+    renderPanelBox(x, y, w, h, cfg::kHudPanelBg, cfg::kHudPanelBorder);
+
+    glColor4fv(cfg::kHudAccentGold);
+    drawBitmapString(x + 14.0f, y + h - 18.0f, GLUT_BITMAP_HELVETICA_10, "LIVE ORDERS MANIFEST");
+
+    glColor4fv(cfg::kHudTextMuted);
+    drawBitmapString(x + w - 96.0f, y + h - 18.0f, GLUT_BITMAP_HELVETICA_10, "[R/I/K/U/Spc]");
+
+    const auto& allTasks = tasks.tasks();
+    std::vector<const Task*> displayTasks;
+    for (int i = static_cast<int>(allTasks.size()) - 1; i >= 0 && displayTasks.size() < 3; --i) {
+        if (allTasks[i].status == TaskStatus::Assigned ||
+            allTasks[i].status == TaskStatus::Picked ||
+            allTasks[i].status == TaskStatus::Pending) {
+            displayTasks.push_back(&allTasks[i]);
+        }
+    }
+
+    if (displayTasks.empty()) {
+        glColor4fv(cfg::kHudTextMuted);
+        drawBitmapString(x + 14.0f, y + h - 45.0f, GLUT_BITMAP_HELVETICA_10, "Queue empty - All orders fulfilled.");
+        drawBitmapString(x + 14.0f, y + h - 65.0f, GLUT_BITMAP_HELVETICA_10, "Press [R] for VIP Rush Order");
+        drawBitmapString(x + 14.0f, y + h - 83.0f, GLUT_BITMAP_HELVETICA_10, "Press [I] for Inbound Restock");
+        drawBitmapString(x + 14.0f, y + h - 101.0f, GLUT_BITMAP_HELVETICA_10, "Press [K] for Multi-Item Kit");
+        drawBitmapString(x + 14.0f, y + h - 119.0f, GLUT_BITMAP_HELVETICA_10, "Press [U] to Dispatch Truck");
+        return;
+    }
+
+    float itemY = y + h - 38.0f;
+    char buf[128];
+    for (const Task* t : displayTasks) {
+        const float* tagColor = cfg::kHudAccentCyan;
+        const char* tag = "[PICK]";
+        if (t->isRush) {
+            tagColor = cfg::kHudAlertRed;
+            tag = "[RUSH]";
+        } else if (t->isInbound) {
+            tagColor = cfg::kHudLiveEmerald;
+            tag = "[RESTOCK]";
+        } else if (t->type == TaskType::BatchPick) {
+            tagColor = cfg::kHudAccentGold;
+            tag = "[BATCH]";
+        }
+
+        glColor4fv(tagColor);
+        std::snprintf(buf, sizeof(buf), "%s #%d", tag, t->id);
+        drawBitmapString(x + 14.0f, itemY, GLUT_BITMAP_HELVETICA_10, buf);
+
+        glColor4fv(cfg::kHudTextNormal);
+        std::snprintf(buf, sizeof(buf), ": %.17s", t->skuName[0] ? t->skuName : "Standard Box");
+        drawBitmapString(x + 72.0f, itemY, GLUT_BITMAP_HELVETICA_10, buf);
+
+        itemY -= 14.0f;
+        if (t->status == TaskStatus::Assigned || t->status == TaskStatus::Picked) {
+            std::snprintf(buf, sizeof(buf), "-> Bot #%d (%s) | %s",
+                          t->robotId,
+                          t->status == TaskStatus::Picked ? "Picked" : "Moving",
+                          t->customerName[0] ? t->customerName : "OmniRetail");
+            glColor4fv(cfg::kHudLiveEmerald);
+        } else {
+            std::snprintf(buf, sizeof(buf), "-> PENDING (Awaiting Shuttle)");
+            glColor4fv(cfg::kHudTextMuted);
+        }
+        drawBitmapString(x + 18.0f, itemY, GLUT_BITMAP_HELVETICA_10, buf);
+
+        itemY -= 19.0f;
+    }
+}
+
+void Hud::renderRushBanner(int screenWidth, int screenHeight,
+                          double simTime, const TaskQueue& tasks) const {
+    const Task* rush = tasks.activeRushTask();
+    if (rush == nullptr) {
+        return;
+    }
+
+    const float bannerW = 460.0f;
+    const float bannerH = 38.0f;
+    const float bannerX = 0.5f * (static_cast<float>(screenWidth) - bannerW);
+    const float bannerY = static_cast<float>(screenHeight) - 16.0f - bannerH;
+
+    const double elapsed = simTime - rush->createdAt;
+    const double remaining = std::max(0.0, static_cast<double>(rush->slaSeconds) - elapsed);
+    const float fraction = static_cast<float>(remaining / static_cast<double>(rush->slaSeconds));
+
+    const float warnPulse = 0.70f + 0.30f * std::sin(static_cast<float>(simTime) * 12.0f);
+    const float bg[4] = {0.20f * warnPulse, 0.04f, 0.22f * warnPulse, 0.90f};
+    const float border[4] = {1.0f * warnPulse, 0.85f * warnPulse, 0.15f, 1.0f};
+
+    renderPanelBox(bannerX, bannerY, bannerW, bannerH, bg, border);
+
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "⚡ VIP 1-HR RUSH ORDER #%d | SLA: %.1fs | Shuttle #%d %s",
+                  rush->id, remaining, rush->robotId,
+                  (rush->status == TaskStatus::Picked ? "[CARRIED]" : (rush->status == TaskStatus::Assigned ? "[EN ROUTE]" : "[PENDING]")));
+
+    glColor4fv(cfg::kHudAccentGold);
+    drawBitmapString(bannerX + 16.0f, bannerY + bannerH - 18.0f, GLUT_BITMAP_HELVETICA_12, buf);
+
+    const float* barColor = (remaining > 12.0) ? cfg::kHudLiveEmerald
+                         : (remaining > 5.0)  ? cfg::kHudAccentGold
+                         : cfg::kHudAlertRed;
+    renderProgressBar(bannerX + 16.0f, bannerY + 6.0f, bannerW - 32.0f, 6.0f, fraction, barColor);
+}
+
 void Hud::renderSelectionRing(const Robot& selectedRobot, double timeSeconds) const {
     glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_LINE_BIT);
     glDisable(GL_LIGHTING);
@@ -602,6 +710,14 @@ void Hud::renderDashboard(int screenWidth,
     renderThroughputGraph(margin, curY, panelW, graphH, stats, simTime);
 
     // =========================================================================
+    // 3B. LIVE ORDERS MANIFEST BOARD
+    // =========================================================================
+    curY -= 8.0f;
+    const float boardH = 146.0f;
+    curY -= boardH;
+    renderOrdersBoard(margin, curY, panelW, boardH, tasks, simTime);
+
+    // =========================================================================
     // 4. TOP-RIGHT PANEL: SELECTED ROBOT TELEMETRY
     // =========================================================================
     const float teleW = static_cast<float>(cfg::kMinimapWidth);
@@ -663,11 +779,19 @@ void Hud::renderDashboard(int screenWidth,
 
         // Current Task details
         if (r.taskId >= 0) {
-            std::snprintf(buf, sizeof(buf), "Task #%d: %s (Variant %u)",
-                          r.taskId,
-                          r.carrying ? "Delivering -> Bay" : "Picking from Rack",
-                          static_cast<unsigned>(r.carriedVariant));
-            glColor4fv(cfg::kHudLiveEmerald);
+            const Task* task = tasks.findTask(r.taskId);
+            if (task != nullptr) {
+                const char* typeTag = task->isRush ? "[RUSH]" : (task->isInbound ? "[RESTOCK]" : (task->type == TaskType::BatchPick ? "[BATCH]" : "[PICK]"));
+                std::snprintf(buf, sizeof(buf), "%s #%d: %.16s (Var %u)",
+                              typeTag, task->id, task->skuName,
+                              static_cast<unsigned>(r.carriedVariant));
+            } else {
+                std::snprintf(buf, sizeof(buf), "Task #%d: %s (Variant %u)",
+                              r.taskId,
+                              r.carrying ? "Delivering -> Bay" : "Picking from Rack",
+                              static_cast<unsigned>(r.carriedVariant));
+            }
+            glColor4fv(r.isRush ? cfg::kHudAccentGold : cfg::kHudLiveEmerald);
         } else {
             std::snprintf(buf, sizeof(buf), "Task: NONE (Standby at home %d,%d)",
                           r.homeCell.x, r.homeCell.z);
@@ -807,6 +931,11 @@ void Hud::renderDashboard(int screenWidth,
                              : cfg::kHudAlertRed;
         renderProgressBar(tx + 4.0f, ty + 4.0f, tileW - 8.0f, 5.0f, r.battery, bPipCol);
     }
+
+    // =========================================================================
+    // 7. VIP RUSH ORDER ALERT BANNER (TOP-CENTER)
+    // =========================================================================
+    renderRushBanner(screenWidth, screenHeight, simTime, tasks);
 
     glMatrixMode(GL_MODELVIEW);
     glPopMatrix();
@@ -991,19 +1120,27 @@ void Hud::renderHelpOverlay(int screenWidth, int screenHeight) const {
     rowY -= 20.0f;
     glColor4fv(cfg::kHudTextNormal);
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "SPACE: Queue Random Pick Order");
-    rowY -= 17.0f;
+    rowY -= 15.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "R: VIP Rush Order (25s SLA)");
+    rowY -= 15.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "I: Inbound Restock (Put-Away)");
+    rowY -= 15.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "K: Multi-Item Kit Consolidation");
+    rowY -= 15.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "U: Dispatch Delivery Truck");
+    rowY -= 15.0f;
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "O: Toggle Automatic Orders");
-    rowY -= 17.0f;
+    rowY -= 15.0f;
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "B: Break / Repair Selected Bot");
-    rowY -= 17.0f;
+    rowY -= 15.0f;
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "C: Send Selected to Charger");
-    rowY -= 17.0f;
+    rowY -= 15.0f;
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "+ / - : Add / Remove Robot");
-    rowY -= 17.0f;
+    rowY -= 15.0f;
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "[ / ] : Sim Speed (0.25x - 8x)");
-    rowY -= 17.0f;
+    rowY -= 15.0f;
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "P: Pause / Resume Simulation");
-    rowY -= 17.0f;
+    rowY -= 15.0f;
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "E: Emergency Mode (Siren/Red)");
 
     // Section 3: Visuals, Effects & System

@@ -332,15 +332,9 @@ void drawCarriedBox(const Robot& robot, const TextureManager& textures) {
         return;
     }
 
-    static const TextureId kVariants[3] = {
-        TextureId::BoxCardboardA,
-        TextureId::BoxCardboardB,
-        TextureId::BoxCardboardC,
-    };
-    const int variant = static_cast<int>(robot.carriedVariant) % 3;
     const float platformY = clampf(robot.liftHeight, cfg::kRobotLiftMin, cfg::kRobotLiftMax);
 
-    textures.bind(kVariants[variant]);
+    textures.bind(getBoxTextureId(robot.carriedVariant));
     glColor3f(1.0f, 1.0f, 1.0f);
     drawTexturedBox({0.0f,
                      platformY + cfg::kRobotCarriedBoxYOffset +
@@ -408,10 +402,18 @@ void drawBeacon(const Robot& robot, const TextureManager& textures) {
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_CULL_FACE);
     const float* beaconColor = cfg::kRobotBeaconColor;
+    float rushColor[3] = {0.0f, 0.95f, 1.0f};
     if (robot.state == RobotState::Broken || robot.battery < cfg::kRobotLowBatteryThreshold) {
         beaconColor = cfg::kRobotBeaconRedColor;
     } else if (robot.state == RobotState::Charging) {
         beaconColor = cfg::kRobotBeaconGreenColor;
+    } else if (robot.isRush) {
+        if (std::sin(robot.beaconAngle * 2.0f) > 0.0f) {
+            rushColor[0] = 0.0f; rushColor[1] = 0.95f; rushColor[2] = 1.0f;
+        } else {
+            rushColor[0] = 1.0f; rushColor[1] = 0.15f; rushColor[2] = 0.95f;
+        }
+        beaconColor = rushColor;
     }
     glColor3fv(beaconColor);
     drawDome({0.0f, domeBaseY, cfg::kRobotBeaconZ},

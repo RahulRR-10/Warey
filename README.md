@@ -59,6 +59,20 @@ The original phased roadmap is detailed in [`build-plan.md`](build-plan.md).
    - miniaudio soundscape featuring 3D positional inverse-rolloff audio for backup beepers, motor hums (pitch scaled to speed), scissor lift whirring, pick latches, drop box thuds, conveyor rumble, charger hums, and 2D ambient tones and emergency siren.
    - Graceful fallback synthesizer ensuring audio hardware absence never interrupts simulation.
 
+8. **Demonstrative Order Types & Fulfillment Workflows:**
+   - **VIP "Prime 1-Hour" Rush Orders (`R`):** High-priority orders with a 25.0s SLA countdown banner. The assigned shuttle activates a pulsing cyan/magenta strobe beacon and volumetric cone, its path overlay turns radiant glowing gold, and it receives Level-10 VIP traffic preemption over the swarm.
+   - **Inbound Restocking / Put-Away Orders (`I`):** Completes the two-way logistics loop. Freight crates arrive at the conveyor bay; shuttles pick them up, transport them into depleted rack slots, lift scissor forks, and put them away.
+   - **Multi-Item Batch Consolidation Orders (`K`):** Coordinated customer orders (e.g., CyberDynamics Ent.) deploy multiple shuttles to retrieve distinct SKUs and deliver them to adjacent conveyor stations for packing consolidation.
+   - **Diverse Package Textures & SKUs:** 7 distinct package variants including Standard Cardboard A/B/C, Prime Rush Gold/Purple, High-Tech Electronics (Cyan/Blue circuits), Inbound Restock Heavy Crate (Emerald Green), and Cryo-Medical / Biohazard (Clean White & Crimson Red).
+   - **Live Orders Manifest Board:** Embedded on the HUD dashboard showing real-time dispatch queue, SKU details, customer names, assigned shuttles, and SLA progress.
+
+9. **Dynamic Conveyor Transport & 3D Logistics Delivery Truck:**
+   - **Continuous Roller Motion:** When robots drop packages at the bay stations, they are placed onto the conveyor belts and actively glide down the rollers at $1.35\text{ m/s}$ towards the east wall loading dock with anti-clipping collision avoidance.
+   - **Loading Dock Portal & Multi-Bay Yard:** The east warehouse wall features an $11.7\text{ m} \times 3.8\text{ m}$ portal with yellow/black hazard trim, safety divider bollards, and yellow pavement guide lines opening to a concrete exterior staging yard and apron ($X = 37.5\text{ m}$ to $71.5\text{ m}$).
+   - **3-Bay Delivery Truck Fleet & Cargo Staging:** Parked flush at loading bays 1, 2, and 3, three fully modeled 3D semi-trailer trucks—Truck #101 (Metallic Crimson Red), Truck #102 (Metallic Cobalt Blue), and Truck #103 (Metallic Emerald Green)—service the warehouse conveyor belts. Outbound packages gliding along conveyors automatically transfer into the aligned docked truck, stacking neatly in 2 columns with their actual variant textures.
+   - **Dedicated GLSL Truck Shader Pipeline:** Features custom programmable vertex and fragment shaders with automotive metallic clearcoat enamel (two-layer Blinn-Phong basecoat + metallic fleck sparkle + Fresnel reflection), mirror-polished chrome with procedural horizon reflections and exhaust thermal gradients, diamond-plate steel cargo floor, corrugated trailer aluminum normal ribbing, galvanized interior walls with E-tracks, matte tire rubber, and tinted automotive glass.
+   - **Automated & Manual Fleet Dispatch (`U`):** Automatically dispatches upon reaching capacity (or immediately via hotkey `U` or Context Menu, sending the truck with the most cargo). The rear door rolls shut, dual exhaust stacks puff diesel smoke particles, and the truck departs down the exterior road. A few seconds later, an arriving truck reverses down the apron with functional white reverse lamps and audible backup beepers, docks at its bay, rolls open its door, and is ready for the next shipment!
+
 ---
 
 ## Controls Reference
@@ -70,6 +84,7 @@ The original phased roadmap is detailed in [`build-plan.md`](build-plan.md).
 | `3` | Camera | Spring-Damper Chase camera |
 | `4` | Camera | Free-Fly 6DOF spectator camera |
 | `5` | Camera | Cinematic Catmull-Rom spline flythrough |
+| `6` | Camera | Loading Dock & Truck Orbit camera (drag to orbit, wheel to zoom) |
 | `W A S D` | Navigation | Move spectator in Free-Fly mode |
 | `Q` / `E` | Navigation | Fly Down / Up in Free-Fly mode |
 | `Shift` | Navigation | Fast movement modifier in Free-Fly mode |
@@ -79,6 +94,10 @@ The original phased roadmap is detailed in [`build-plan.md`](build-plan.md).
 | `TAB` / `Shift+TAB` | Fleet | Cycle robot selection forward / backward |
 | `Right-Click` | Menu | Open hierarchical context menu |
 | `SPACE` | Orders | Dispatch random pick order |
+| `R` | Orders | Dispatch VIP "Prime 1-Hour" Rush order (25s SLA, gold path, traffic preemption) |
+| `I` | Orders | Dispatch Inbound Restock order (bay conveyor to empty rack slot put-away) |
+| `K` | Orders | Dispatch Multi-Item Batch order (coordinated 2-robot bay consolidation) |
+| `U` | Logistics | Dispatch docked Delivery Truck (departs with cargo to fulfillment hub) |
 | `O` | Orders | Toggle automatic order generation |
 | `B` | Storytelling | Break / repair selected robot (failure injection) |
 | `C` | Storytelling | Send selected robot to nearest charger (drain to 15%) |

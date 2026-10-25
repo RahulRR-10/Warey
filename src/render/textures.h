@@ -21,6 +21,10 @@ enum class TextureId {
     BoxCardboardA,
     BoxCardboardB,
     BoxCardboardC,
+    BoxPriority,
+    BoxElectronics,
+    BoxRestock,
+    BoxBiohazard,
     PalletWood,
     RobotBody,
     RobotTire,
@@ -30,6 +34,19 @@ enum class TextureId {
     HudFont,
     Count,
 };
+
+inline TextureId getBoxTextureId(std::uint8_t variant) {
+    switch (variant % 7) {
+        case 0: return TextureId::BoxCardboardA;
+        case 1: return TextureId::BoxCardboardB;
+        case 2: return TextureId::BoxCardboardC;
+        case 3: return TextureId::BoxPriority;
+        case 4: return TextureId::BoxElectronics;
+        case 5: return TextureId::BoxRestock;
+        case 6: return TextureId::BoxBiohazard;
+        default: return TextureId::BoxCardboardA;
+    }
+}
 
 struct TextureEntry {
     TextureId id;
