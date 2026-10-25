@@ -25,6 +25,14 @@ public:
     void setMinimapEnabled(bool enabled) { minimapEnabled_ = enabled; }
     bool minimapEnabled() const { return minimapEnabled_; }
 
+    void toggleHelp() { helpEnabled_ = !helpEnabled_; }
+    void setHelpEnabled(bool enabled) { helpEnabled_ = enabled; }
+    bool helpEnabled() const { return helpEnabled_; }
+
+    void toggleHUD() { hudEnabled_ = !hudEnabled_; }
+    void setHUDEnabled(bool enabled) { hudEnabled_ = enabled; }
+    bool hudEnabled() const { return hudEnabled_; }
+
     // Renders the 3D ground highlight ring under the selected robot
     void renderSelectionRing(const Robot& selectedRobot, double timeSeconds) const;
 
@@ -45,6 +53,11 @@ public:
                          bool ceilingLights,
                          bool emergencyMode) const;
 
+    // Phase 12: Renders on-screen help modal overlay (F1)
+    void renderHelpOverlay(int screenWidth, int screenHeight) const;
+
 private:
     bool minimapEnabled_ = true; // ON by default to showcase the digital twin schematic
+    bool helpEnabled_ = false;   // Toggled with F1 or context menu
+    bool hudEnabled_ = true;     // Toggled with H
 };

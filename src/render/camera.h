@@ -187,6 +187,17 @@ public:
 
     Vec3 currentEye() const { return currentEye_; }
     Vec3 currentTarget() const { return currentTarget_; }
+    Vec3 forward() const {
+        Vec3 dir{currentTarget_.x - currentEye_.x,
+                 currentTarget_.y - currentEye_.y,
+                 currentTarget_.z - currentEye_.z};
+        const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+        if (len > 1e-4f) {
+            return {dir.x / len, dir.y / len, dir.z / len};
+        }
+        return {0.0f, 0.0f, 1.0f};
+    }
+    Vec3 up() const { return Vec3{0.0f, 1.0f, 0.0f}; }
     bool isTransitioning() const { return transitionActive_; }
 
 private:

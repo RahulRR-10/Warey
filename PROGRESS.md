@@ -1019,3 +1019,108 @@ ctest --test-dir build -C Release --output-on-failure
 .\build\bin\Release\warehouse_twin.exe --frames 300
 ```
 
+---
+
+## Phase 11 — Sound  [RUBRIC]
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- `src/audio.h` and `src/audio.cpp`:
+  - `AudioManager` class powered by `miniaudio.h` with pImpl pattern to avoid propagating 4 MB headers into the application codebase.
+  - Listener 3D pose updated dynamically from active camera eye, forward, and up vectors (`updateListener`).
+  - 3D positional audio with inverse-distance attenuation (`minDistance = 2.0 m`, `maxDistance = 25.0 m`, `rolloff = 1.0`).
+  - Strict voice limiting budget: up to 8 nearest robots dynamically allocated to hardware voices by distance sorting.
+  - Speed-dependent motor hum pitch scaling: `pitch = 0.85f + (speed / maxSpeed) * 0.45f`.
+  - Direction/motion-dependent industrial backup beeper (~1050 Hz pulsing loop) active during movement and turning maneuvers.
+  - Scissor lift whirring loop active during `LiftUp` and `LiftDown` states.
+  - 3D one-shots for mechanical solenoid pick click (`playPick`) and cardboard box drop impact thud (`playDrop`).
+  - Stationary 3D conveyor loop running at the eastern bay unloading station.
+  - 2D emergency alarm siren loop synchronized with emergency mode (`E`).
+  - 2D ambient quiet HVAC background drone loop.
+  - Master volume controls: volume down (`,`), volume up (`.`), and instant mute (`N`).
+  - Non-blocking synthesis fallback with `ma_waveform` ensuring execution never crashes if an asset file is missing.
+  - Safe headless fallback: if audio hardware is absent, runs cleanly in silent mode.
+- `tools/generate_sounds.ps1`:
+  - Procedural 44.1 kHz 16-bit mono PCM WAV generator producing all 10 sound manifest assets in `assets/sounds/`.
+- Unit test suite `audio_test` (`tests/test_audio.cpp`):
+  - Headless verification of all 10 sound asset files and RIFF headers, volume clamping, mute toggling, distance attenuation calculation, and 8-voice nearest-robot priority sorting.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Camera listener updates 3D position and orientation | PASS | Camera eye, forward and up vectors update listener every frame in `App::onDisplay()`. |
+| Positional 3D sounds attenuate with distance (2 m to 25 m) | PASS | `audio_test` validates inverse-distance attenuation formula; robot beeps and bay conveyor attenuate with distance. |
+| Speed-scaled motor pitch and lift whir | PASS | Pitch scales from 0.85x to 1.30x with robot speed; lift whir active during lift motions. |
+| Strict 8-voice robot limit | PASS | `rankedRobots` sorts fleet by distance to camera; top 8 voice slots updated, distant sounds silenced. |
+| Muting (`N`) and volume (`,` / `.`) work instantly | PASS | Instant mute toggle and clamped volume steps verified in unit tests and live app. |
+| Fallback waveform generation prevents crashes | PASS | `ma_waveform` square-wave generator initialized on engine boot as missing-file fallback. |
+| Emergency alarm siren plays in emergency mode | PASS | Synchronized with `lighting_.emergencyMode()`, starts wail on enter and stops on exit. |
+| CTest test suite passes | PASS | `audio_test` passed (100% assertions met). |
+
+---
+
+## Phase 12 — Interaction: picking, menus, keymap  [RUBRIC]
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- `src/picking.h` and `src/picking.cpp`:
+  - `Picker` class implementing single-pixel color-coded picking pass with `glScissor(x, glY, 1, 1)` and `glReadPixels`.
+  - Unique flat RGB ID encoding for all rack slots `(x, z, level)` and robots (`robotIndex`).
+  - Sub-millisecond execution due to 1x1 scissor rasterization rejection.
+  - Hover highlight: `renderHoverHighlight` renders a glowing, pulsating cyan/blue 3D wireframe bounding box and translucent fill on the hovered rack slot.
+- `src/sim/tasks.h` and `src/sim/tasks.cpp`:
+  - `TaskQueue::enqueueSpecificPick`: Dispatches pick tasks for user-clicked rack slots if occupied and unreserved, selecting nearest idle robot by A* route length.
+- Mouse interaction:
+  - Drag vs click disambiguation using `cfg::kMouseDragThresholdPixels = 4`: Left-drag rotates/orbits camera; left-click picks rack slots or selects robots.
+  - Clicking any occupied slot immediately enqueues an order and plays a UI click sound.
+  - Clicking empty or reserved slots provides informative console feedback without crashing.
+  - Clicking any robot selects it (`camera_.setSelectedRobotIndex`), displaying its 3D floor ring and status stats.
+- Right-click context menu via FreeGLUT:
+  - Attached to `GLUT_RIGHT_BUTTON` via `glutCreateMenu` / `glutAttachMenu`.
+  - Submenus:
+    - **Cameras (1–5):** Overview, POV, Chase, Free-Fly, Cinematic Flythrough.
+    - **Fleet & Orders:** Cycle Robot (TAB / Shift+TAB), Queue Random Order (SPACE), Toggle Auto Orders (O), Break / Repair Selected Robot (B).
+    - **Display & Environment:** Toggle Minimap (M), Toggle Status HUD (H), Toggle Path Overlay (T), Toggle Debug Grid (D), Toggle Ceiling Lights (L), Toggle Emergency Mode (E).
+    - **Audio:** Mute / Unmute (N), Volume Up (.), Volume Down (,).
+    - **System:** Controls Help (F1), Fullscreen Toggle (F11), Exit (ESC).
+  - Invoking any menu item performs the exact same action as the keyboard shortcut and plays `uiClick`.
+- On-screen help overlay modal (`F1`):
+  - `Hud::renderHelpOverlay`: Translucent dark modal overlay with yellow accent corner brackets and 4 columns detailing all camera, fleet, picking, display, and audio controls.
+  - Dismissible with `F1`, right-click, or left-click.
+- Full keymap enforcement:
+  - `B`: Break / repair selected robot (toggles `RobotState::Broken`, halts movement, requeues task, other robots replan around blocked cell).
+  - `H`: Toggle status HUD overlay.
+  - `F1`: Toggle help overlay.
+  - `F11`: `glutFullScreenToggle()`.
+  - `N`: Toggle audio mute.
+  - `,` / `.`: Master volume down / up.
+- Unit test suite `picking_test` (`tests/test_picking.cpp`):
+  - Headless verification of ID round-trip encoding/decoding, slot coordinate mapping across all rack cells/levels, robot ID mapping, out-of-bounds rejection, and `enqueueSpecificPick` task dispatch/reservation.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Clicking rack slot selects slot & dispatches nearest robot | PASS | Pixel-perfect picking from all camera modes; `enqueueSpecificPick` dispatches order to nearest idle robot. |
+| Hovered rack slot highlights with glowing box | PASS | `Picker::renderHoverHighlight` renders pulsating cyan wireframe bounding box at hovered slot. |
+| Clicking robot selects it | PASS | Robot picked via ID pass; updates `selectedRobotIndex` and 3D floor highlight ring. |
+| Right-click context menu works | PASS | Multi-level hierarchical GLUT menu attached to right-click with cameras, fleet, display, audio, help. |
+| On-screen help overlay (`F1`) | PASS | Beautiful centered modal dialog with comprehensive key and mouse control reference. |
+| Every key in Section 9 does what it says | PASS | All keys (`1`–`5`, `TAB`, `WASDQE`, `SPACE`, `O`, `B`, `E`, `L`, `H`, `M`, `T`, `D`, `N`, `,`, `.`, `F1`, `F11`, `ESC`) implemented and verified. |
+| CTest test suite passes | PASS | 10/10 tests passed (`fixed_timestep`, `grid`, `pathfinding`, `robot`, `tasks`, `reservation`, `camera`, `lighting`, `audio`, `picking`). |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --frames 300
+```
+
+

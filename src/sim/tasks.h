@@ -55,6 +55,10 @@ public:
     // task id, or -1 when no stock is available.
     int enqueueRandomPick(Grid& grid, double now, bool manual = false);
 
+    // Enqueues a pick order for a specific rack slot if valid, occupied and unreserved.
+    // Returns taskId on success, or -1 if invalid, unpickable or already reserved.
+    int enqueueSpecificPick(Grid& grid, Int2 rackCell, int level, double now, bool manual = true);
+
     void update(double now,
                 double dt,
                 Grid& grid,

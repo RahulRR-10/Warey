@@ -40,7 +40,9 @@ add_subdirectory(third_party/freeglut EXCLUDE_FROM_ALL)
 add_executable(warehouse_twin
     src/main.cpp
     src/app.cpp
+    src/audio.cpp
     src/input.cpp
+    src/picking.cpp
     src/render/camera.cpp
     src/render/draw_utils.cpp
     src/render/environment.cpp
@@ -248,5 +250,59 @@ if(WAREHOUSE_BUILD_TESTS)
     endif()
 
     add_test(NAME lighting COMMAND lighting_test)
+
+    add_executable(audio_test
+        tests/test_audio.cpp
+        src/audio.cpp
+    )
+    target_include_directories(audio_test PRIVATE src)
+    target_include_directories(audio_test SYSTEM PRIVATE third_party/miniaudio)
+    set_target_properties(audio_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(WIN32)
+        target_compile_definitions(audio_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    endif()
+    if(MSVC)
+        target_compile_options(audio_test PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(audio_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_compile_options(audio_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME audio COMMAND audio_test)
+
+    add_executable(picking_test
+        tests/test_picking.cpp
+        src/picking.cpp
+        src/sim/grid.cpp
+        src/sim/pathfinding.cpp
+        src/sim/reservation.cpp
+        src/sim/robot.cpp
+        src/sim/tasks.cpp
+        src/sim/stats.cpp
+        src/sim/traffic.cpp
+    )
+    target_include_directories(picking_test PRIVATE src)
+    target_include_directories(picking_test SYSTEM PRIVATE third_party/freeglut/include)
+    target_link_libraries(picking_test PRIVATE
+        freeglut_static
+        OpenGL::GL
+        OpenGL::GLU
+    )
+    set_target_properties(picking_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(WIN32)
+        target_compile_definitions(picking_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    endif()
+    if(MSVC)
+        target_compile_options(picking_test PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(picking_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_compile_options(picking_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME picking COMMAND picking_test)
 
 endif()

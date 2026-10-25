@@ -359,3 +359,183 @@ void Hud::renderStatusHUD(int screenWidth,
 
     glPopAttrib();
 }
+
+void Hud::renderHelpOverlay(int screenWidth, int screenHeight) const {
+    if (!helpEnabled_) {
+        return;
+    }
+
+    glPushAttrib(GL_VIEWPORT_BIT | GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_LINE_BIT);
+    glViewport(0, 0, screenWidth, screenHeight);
+
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    gluOrtho2D(0.0, static_cast<double>(screenWidth), 0.0, static_cast<double>(screenHeight));
+
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+
+    // Semi-transparent backdrop over entire screen
+    glColor4f(0.0f, 0.0f, 0.0f, 0.45f);
+    glRectf(0.0f, 0.0f, static_cast<float>(screenWidth), static_cast<float>(screenHeight));
+
+    // Centered modal box
+    const float boxW = std::min(760.0f, static_cast<float>(screenWidth) - 40.0f);
+    const float boxH = std::min(480.0f, static_cast<float>(screenHeight) - 40.0f);
+    const float boxX = 0.5f * (static_cast<float>(screenWidth) - boxW);
+    const float boxY = 0.5f * (static_cast<float>(screenHeight) - boxH);
+
+    // Box body
+    glColor4f(0.05f, 0.07f, 0.10f, 0.94f);
+    glRectf(boxX, boxY, boxX + boxW, boxY + boxH);
+
+    // Border
+    glColor4f(0.25f, 0.55f, 0.85f, 0.90f);
+    glLineWidth(2.0f);
+    glBegin(GL_LINE_LOOP);
+    glVertex2f(boxX, boxY);
+    glVertex2f(boxX + boxW, boxY);
+    glVertex2f(boxX + boxW, boxY + boxH);
+    glVertex2f(boxX, boxY + boxH);
+    glEnd();
+
+    // Accent corner brackets
+    glColor4f(1.0f, 0.85f, 0.20f, 0.95f);
+    glLineWidth(3.0f);
+    const float cL = 16.0f;
+    glBegin(GL_LINES);
+    // BL
+    glVertex2f(boxX, boxY); glVertex2f(boxX + cL, boxY);
+    glVertex2f(boxX, boxY); glVertex2f(boxX, boxY + cL);
+    // BR
+    glVertex2f(boxX + boxW, boxY); glVertex2f(boxX + boxW - cL, boxY);
+    glVertex2f(boxX + boxW, boxY); glVertex2f(boxX + boxW, boxY + cL);
+    // TR
+    glVertex2f(boxX + boxW, boxY + boxH); glVertex2f(boxX + boxW - cL, boxY + boxH);
+    glVertex2f(boxX + boxW, boxY + boxH); glVertex2f(boxX + boxW, boxY + boxH - cL);
+    // TL
+    glVertex2f(boxX, boxY + boxH); glVertex2f(boxX + cL, boxY + boxH);
+    glVertex2f(boxX, boxY + boxH); glVertex2f(boxX, boxY + boxH - cL);
+    glEnd();
+
+    // Title banner
+    glColor4f(0.12f, 0.20f, 0.32f, 0.85f);
+    glRectf(boxX + 2.0f, boxY + boxH - 44.0f, boxX + boxW - 2.0f, boxY + boxH - 2.0f);
+
+    glColor4f(0.98f, 0.99f, 1.0f, 1.0f);
+    drawBitmapString(boxX + 24.0f, boxY + boxH - 28.0f, GLUT_BITMAP_HELVETICA_18,
+                     "WAREHOUSE DIGITAL TWIN - CONTROLS & SHORTCUTS [F1]");
+
+    // Section 1: Cameras
+    const float col1X = boxX + 28.0f;
+    float rowY = boxY + boxH - 74.0f;
+    glColor4f(0.35f, 0.80f, 1.0f, 1.0f);
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_12, "CAMERAS (1-5):");
+    rowY -= 22.0f;
+    glColor4f(0.85f, 0.88f, 0.92f, 1.0f);
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_10, "1: Overview Orbit View");
+    rowY -= 18.0f;
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_10, "2: Robot First-Person POV");
+    rowY -= 18.0f;
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_10, "3: Chase Spring-Damper View");
+    rowY -= 18.0f;
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_10, "4: Free-Fly 6DOF Camera");
+    rowY -= 18.0f;
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_10, "5: Cinematic Spline Flythrough");
+    rowY -= 24.0f;
+    glColor4f(0.35f, 0.80f, 1.0f, 1.0f);
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_12, "NAVIGATION & MOUSE:");
+    rowY -= 20.0f;
+    glColor4f(0.85f, 0.88f, 0.92f, 1.0f);
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_10, "Left-Drag: Orbit / Look");
+    rowY -= 18.0f;
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_10, "Mouse Wheel: Zoom / Distance");
+    rowY -= 18.0f;
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_10, "W A S D: Move (Free-Fly)");
+    rowY -= 18.0f;
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_10, "Q / E: Down / Up (Free-Fly)");
+    rowY -= 18.0f;
+    drawBitmapString(col1X, rowY, GLUT_BITMAP_HELVETICA_10, "Shift: Fast Move (Free-Fly)");
+
+    // Section 2: Fleet & Interaction
+    const float col2X = boxX + 270.0f;
+    rowY = boxY + boxH - 74.0f;
+    glColor4f(1.0f, 0.80f, 0.25f, 1.0f);
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_12, "INTERACTION & SELECTION:");
+    rowY -= 22.0f;
+    glColor4f(0.85f, 0.88f, 0.92f, 1.0f);
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "Left-Click Slot: Dispatch Pick");
+    rowY -= 18.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "Hover Slot: Highlight Rack Cell");
+    rowY -= 18.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "Left-Click Bot: Select Robot");
+    rowY -= 18.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "TAB / Shift+TAB: Cycle Selection");
+    rowY -= 18.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "Right-Click: Context Menu");
+    rowY -= 24.0f;
+    glColor4f(1.0f, 0.80f, 0.25f, 1.0f);
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_12, "FLEET & ORDER CONTROL:");
+    rowY -= 20.0f;
+    glColor4f(0.85f, 0.88f, 0.92f, 1.0f);
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "SPACE: Queue Random Pick Order");
+    rowY -= 18.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "O: Toggle Automatic Orders");
+    rowY -= 18.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "B: Break / Repair Selected Bot");
+    rowY -= 18.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "E: Emergency Mode (Red + Siren)");
+
+    // Section 3: Display & Audio
+    const float col3X = boxX + 520.0f;
+    rowY = boxY + boxH - 74.0f;
+    glColor4f(0.40f, 0.92f, 0.50f, 1.0f);
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_12, "DISPLAY TOGGLES:");
+    rowY -= 22.0f;
+    glColor4f(0.85f, 0.88f, 0.92f, 1.0f);
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "M: Toggle Minimap Inset");
+    rowY -= 18.0f;
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "H: Toggle Fleet Status HUD");
+    rowY -= 18.0f;
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "T: Toggle Robot Path Polyline");
+    rowY -= 18.0f;
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "D: Toggle Debug Grid & Axes");
+    rowY -= 18.0f;
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "L: Toggle Ceiling Light Strips");
+    rowY -= 24.0f;
+    glColor4f(0.40f, 0.92f, 0.50f, 1.0f);
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_12, "AUDIO & SYSTEM:");
+    rowY -= 20.0f;
+    glColor4f(0.85f, 0.88f, 0.92f, 1.0f);
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "N: Mute / Unmute Audio");
+    rowY -= 18.0f;
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, ", : Volume Down (-10%)");
+    rowY -= 18.0f;
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, ". : Volume Up (+10%)");
+    rowY -= 18.0f;
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "F1: Toggle Controls Help");
+    rowY -= 18.0f;
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "F11: Fullscreen Toggle");
+    rowY -= 18.0f;
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "ESC: Clean Exit Application");
+
+    // Footer
+    glColor4f(0.65f, 0.72f, 0.80f, 0.85f);
+    drawBitmapString(boxX + 24.0f, boxY + 18.0f, GLUT_BITMAP_HELVETICA_10,
+                     "Press [F1] or Right-Click anywhere to close this help window.");
+
+    glMatrixMode(GL_MODELVIEW);
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+
+    glPopAttrib();
+}

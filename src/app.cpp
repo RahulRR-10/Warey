@@ -76,6 +76,14 @@ void enableVSync() {
 #endif
 }
 
+App* s_currentApp = nullptr;
+
+void menuCallback(int option) {
+    if (s_currentApp != nullptr) {
+        s_currentApp->onMenu(option);
+    }
+}
+
 }  // namespace
 
 App::App()
@@ -154,6 +162,10 @@ void App::onInit() {
     if (stencilBits < 1) {
         std::fprintf(stderr, "[warn] No stencil buffer was allocated; planar shadows will not work.\n");
     }
+
+    // Phase 11 & 12: Initialize audio soundscape and context menus
+    audio_.init(cfg::kSoundDir);
+    setupMenus();
 
     glutSetWindowTitle(cfg::kWindowTitle);
 }
@@ -373,6 +385,7 @@ void App::handleRobotEvent(const RobotEvent& event) {
             break;
 
         case RobotEventType::Picked: {
+            audio_.playPick(grid_.slotCenter(event.rackCell.x, event.rackCell.z, event.rackLevel));
             if (taskQueue_.findTask(event.taskId) != nullptr) {
                 taskQueue_.onPicked(event.taskId, grid_, sim_.timeSeconds);
             } else {
@@ -391,6 +404,7 @@ void App::handleRobotEvent(const RobotEvent& event) {
         }
 
         case RobotEventType::Dropped: {
+            audio_.playDrop(grid_.cellCenter(event.bayCell.x, event.bayCell.z));
             sim_.bayDrops.push_back(BayDrop{event.bayCell, event.variant});
             while (sim_.bayDrops.size() >
                    static_cast<std::size_t>(cfg::kBayDropVisualLimit)) {
@@ -633,6 +647,10 @@ void App::onDisplay() {
     // Camera::apply() sets viewport, projection and view for this frame.
     camera_.apply(viewportWidth_, viewportHeight_);
 
+    // Phase 11: Update positional audio listener from camera pose
+    audio_.updateListener(camera_.currentEye(), camera_.forward(), camera_.up());
+    audio_.update(lastFrameDelta_, camera_.currentEye(), sim_.robots, lighting_.emergencyMode());
+
     // Phase 9: Apply lighting relative to the camera view
     lighting_.apply(camera_.currentEye(), sim_.robots, lastFrameDelta_);
 
@@ -641,6 +659,10 @@ void App::onDisplay() {
     environment_.renderLightFixtures(grid_, lighting_.ceilingLights(), lighting_.emergencyMode());
     environment_.renderInventory(grid_, textures_);
     renderDroppedBoxes();
+
+    // Phase 12: Render glowing highlight on hovered rack slot
+    picker_.renderHoverHighlight(grid_, hoveredSlot_, sim_.timeSeconds);
+
     environment_.renderAnimated(textures_, sim_.timeSeconds);
     environment_.renderDecals(grid_, textures_);
     renderPathOverlay();
@@ -659,14 +681,19 @@ void App::onDisplay() {
     }
     renderDebugOverlay();
 
-    // Phase 10: Minimap inset & status HUD
+    // Phase 10 & 12: Minimap inset, status HUD & help overlay
     if (hud_.minimapEnabled()) {
         hud_.renderMinimap(viewportWidth_, viewportHeight_, grid_, sim_.robots,
                            selectedIdx, sim_.timeSeconds);
     }
-    hud_.renderStatusHUD(viewportWidth_, viewportHeight_, camera_.modeName(),
-                         selectedIdx, sim_.robots, lighting_.ceilingLights(),
-                         lighting_.emergencyMode());
+    if (hud_.hudEnabled()) {
+        hud_.renderStatusHUD(viewportWidth_, viewportHeight_, camera_.modeName(),
+                             selectedIdx, sim_.robots, lighting_.ceilingLights(),
+                             lighting_.emergencyMode());
+    }
+    if (hud_.helpEnabled()) {
+        hud_.renderHelpOverlay(viewportWidth_, viewportHeight_);
+    }
 
     glutSwapBuffers();
 
@@ -776,13 +803,36 @@ void App::onKeyboard(unsigned char key) {
         case 'o':
         case 'O':
             taskQueue_.setAutoEnabled(!taskQueue_.autoEnabled());
+            audio_.playUIClick();
             std::printf("[orders] auto orders %s (%.2f orders/s)\n",
                         taskQueue_.autoEnabled() ? "ON" : "OFF",
                         taskQueue_.autoRate());
             std::fflush(stdout);
             break;
+        case 'b':
+        case 'B':
+            toggleSelectedRobotBroken();
+            break;
+        case 'h':
+        case 'H':
+            hud_.toggleHUD();
+            audio_.playUIClick();
+            std::printf("[hud] status HUD %s\n", hud_.hudEnabled() ? "ON" : "OFF");
+            std::fflush(stdout);
+            break;
+        case 'n':
+        case 'N':
+            audio_.toggleMute();
+            break;
+        case ',':
+            audio_.volumeDown();
+            break;
+        case '.':
+            audio_.volumeUp();
+            break;
         case ' ':
             enqueueManualOrder();
+            audio_.playUIClick();
             break;
         default:
             break;
@@ -796,6 +846,21 @@ void App::onKeyboardUp(unsigned char key) {
 
 void App::onSpecialKeyDown(int key) {
     input_.onSpecialKeyDown(key);
+
+    switch (key) {
+        case GLUT_KEY_F1:
+            hud_.toggleHelp();
+            audio_.playUIClick();
+            std::printf("[app] help overlay %s\n", hud_.helpEnabled() ? "ON" : "OFF");
+            std::fflush(stdout);
+            break;
+        case GLUT_KEY_F11:
+            glutFullScreenToggle();
+            audio_.playUIClick();
+            break;
+        default:
+            break;
+    }
 }
 
 void App::onSpecialKeyUp(int key) {
@@ -804,14 +869,40 @@ void App::onSpecialKeyUp(int key) {
 
 void App::onMouse(int button, int state, int x, int y) {
     input_.onMouse(button, state, x, y);
+
+    if (button == GLUT_LEFT_BUTTON) {
+        if (state == GLUT_DOWN) {
+            leftMouseDown_ = true;
+            leftClickStartX_ = x;
+            leftClickStartY_ = y;
+            isLeftDragging_ = false;
+        } else if (state == GLUT_UP) {
+            if (leftMouseDown_ && !isLeftDragging_) {
+                handleMouseClick(x, y);
+            }
+            leftMouseDown_ = false;
+            isLeftDragging_ = false;
+        }
+    }
 }
 
 void App::onMouseMotion(int x, int y) {
     input_.onMouseMotion(x, y);
+
+    if (leftMouseDown_) {
+        const int dx = std::abs(x - leftClickStartX_);
+        const int dy = std::abs(y - leftClickStartY_);
+        if (dx > cfg::kMouseDragThresholdPixels || dy > cfg::kMouseDragThresholdPixels) {
+            isLeftDragging_ = true;
+        }
+    }
 }
 
 void App::onMousePassiveMotion(int x, int y) {
     input_.onMousePassiveMotion(x, y);
+
+    // Update hovered rack slot
+    hoveredSlot_ = picker_.pickAt(x, y, viewportWidth_, viewportHeight_, grid_, sim_.robots);
 }
 
 void App::onMouseWheel(int direction) {
@@ -925,4 +1016,207 @@ void App::logSummary() const {
                 stats_.ordersPerMinute(sim_.timeSeconds),
                 stats_.utilization() * 100.0);
     std::fflush(stdout);
+}
+
+void App::setupMenus() {
+    s_currentApp = this;
+
+    const int camMenu = glutCreateMenu(menuCallback);
+    glutAddMenuEntry("1: Overview Orbit", cfg::kMenuCamOverview);
+    glutAddMenuEntry("2: Robot POV", cfg::kMenuCamPOV);
+    glutAddMenuEntry("3: Robot Chase", cfg::kMenuCamChase);
+    glutAddMenuEntry("4: Free-Fly 6DOF", cfg::kMenuCamFreeFly);
+    glutAddMenuEntry("5: Flythrough Spline", cfg::kMenuCamFlythrough);
+
+    const int fleetMenu = glutCreateMenu(menuCallback);
+    glutAddMenuEntry("Cycle Robot (TAB)", cfg::kMenuCycleRobot);
+    glutAddMenuEntry("Cycle Robot Back (Shift+TAB)", cfg::kMenuCycleRobotBack);
+    glutAddMenuEntry("Queue Random Order (SPACE)", cfg::kMenuDispatchOrder);
+    glutAddMenuEntry("Toggle Auto Orders (O)", cfg::kMenuToggleAutoOrders);
+    glutAddMenuEntry("Break / Repair Selected (B)", cfg::kMenuToggleBreak);
+
+    const int dispMenu = glutCreateMenu(menuCallback);
+    glutAddMenuEntry("Toggle Minimap (M)", cfg::kMenuToggleMinimap);
+    glutAddMenuEntry("Toggle Status HUD (H)", cfg::kMenuToggleHUD);
+    glutAddMenuEntry("Toggle Path Overlay (T)", cfg::kMenuTogglePath);
+    glutAddMenuEntry("Toggle Debug Grid (D)", cfg::kMenuToggleDebug);
+    glutAddMenuEntry("Toggle Ceiling Lights (L)", cfg::kMenuToggleLights);
+    glutAddMenuEntry("Toggle Emergency Mode (E)", cfg::kMenuToggleEmergency);
+
+    const int audioMenu = glutCreateMenu(menuCallback);
+    glutAddMenuEntry("Mute / Unmute (N)", cfg::kMenuAudioMute);
+    glutAddMenuEntry("Volume Up (.)", cfg::kMenuAudioVolUp);
+    glutAddMenuEntry("Volume Down (,)", cfg::kMenuAudioVolDown);
+
+    const int mainMenu = glutCreateMenu(menuCallback);
+    glutAddSubMenu("Cameras", camMenu);
+    glutAddSubMenu("Fleet & Orders", fleetMenu);
+    glutAddSubMenu("Display & Environment", dispMenu);
+    glutAddSubMenu("Audio", audioMenu);
+    glutAddMenuEntry("Toggle Help (F1)", cfg::kMenuToggleHelp);
+    glutAddMenuEntry("Toggle Fullscreen (F11)", cfg::kMenuToggleFullscreen);
+    glutAddMenuEntry("Exit (ESC)", cfg::kMenuExit);
+
+    glutAttachMenu(GLUT_RIGHT_BUTTON);
+    (void)mainMenu;
+}
+
+void App::onMenu(int option) {
+    switch (option) {
+        case cfg::kMenuCamOverview:
+            setCameraMode(CameraMode::Overview);
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuCamPOV:
+            setCameraMode(CameraMode::RobotPOV);
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuCamChase:
+            setCameraMode(CameraMode::Chase);
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuCamFreeFly:
+            setCameraMode(CameraMode::FreeFly);
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuCamFlythrough:
+            setCameraMode(CameraMode::Flythrough);
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuCycleRobot:
+            camera_.cycleSelectedRobot(false, static_cast<int>(sim_.robots.size()));
+            audio_.playUIClick();
+            updateWindowTitle();
+            break;
+        case cfg::kMenuCycleRobotBack:
+            camera_.cycleSelectedRobot(true, static_cast<int>(sim_.robots.size()));
+            audio_.playUIClick();
+            updateWindowTitle();
+            break;
+        case cfg::kMenuDispatchOrder:
+            enqueueManualOrder();
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuToggleAutoOrders:
+            taskQueue_.setAutoEnabled(!taskQueue_.autoEnabled());
+            audio_.playUIClick();
+            std::printf("[orders] auto orders %s (%.2f orders/s)\n",
+                        taskQueue_.autoEnabled() ? "ON" : "OFF",
+                        taskQueue_.autoRate());
+            std::fflush(stdout);
+            break;
+        case cfg::kMenuToggleBreak:
+            toggleSelectedRobotBroken();
+            break;
+        case cfg::kMenuToggleMinimap:
+            hud_.toggleMinimap();
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuToggleHUD:
+            hud_.toggleHUD();
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuTogglePath:
+            togglePathOverlay();
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuToggleDebug:
+            debugOverlay_ = !debugOverlay_;
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuToggleLights:
+            lighting_.toggleCeilingLights();
+            audio_.playUIClick();
+            updateWindowTitle();
+            break;
+        case cfg::kMenuToggleEmergency:
+            lighting_.toggleEmergencyMode();
+            audio_.playUIClick();
+            updateWindowTitle();
+            break;
+        case cfg::kMenuAudioMute:
+            audio_.toggleMute();
+            break;
+        case cfg::kMenuAudioVolUp:
+            audio_.volumeUp();
+            break;
+        case cfg::kMenuAudioVolDown:
+            audio_.volumeDown();
+            break;
+        case cfg::kMenuToggleHelp:
+            hud_.toggleHelp();
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuToggleFullscreen:
+            glutFullScreenToggle();
+            audio_.playUIClick();
+            break;
+        case cfg::kMenuExit:
+            requestExit();
+            break;
+        default:
+            break;
+    }
+}
+
+void App::handleMouseClick(int x, int y) {
+    if (hud_.helpEnabled()) {
+        hud_.toggleHelp();
+        audio_.playUIClick();
+        return;
+    }
+
+    const PickResult picked = picker_.pickAt(x, y, viewportWidth_, viewportHeight_, grid_, sim_.robots);
+    if (picked.type == PickTargetType::RackSlot) {
+        const Slot& s = grid_.slot(picked.rackCell.x, picked.rackCell.z, picked.rackLevel);
+        if (s.occupied && !s.reserved) {
+            const int taskId = taskQueue_.enqueueSpecificPick(grid_, picked.rackCell, picked.rackLevel, sim_.timeSeconds, true);
+            if (taskId > 0) {
+                audio_.playUIClick();
+                std::printf("[pick] user clicked rack slot R(%d,%d,L%d) -> order #%d queued!\n",
+                            picked.rackCell.x, picked.rackCell.z, picked.rackLevel, taskId);
+            }
+        } else if (s.reserved) {
+            std::printf("[pick] rack slot R(%d,%d,L%d) is already reserved\n",
+                        picked.rackCell.x, picked.rackCell.z, picked.rackLevel);
+        } else {
+            std::printf("[pick] rack slot R(%d,%d,L%d) is empty (level %d)\n",
+                        picked.rackCell.x, picked.rackCell.z, picked.rackLevel, picked.rackLevel);
+        }
+        std::fflush(stdout);
+    } else if (picked.type == PickTargetType::Robot) {
+        camera_.setSelectedRobotIndex(picked.robotIndex, static_cast<int>(sim_.robots.size()));
+        audio_.playUIClick();
+        std::printf("[pick] user clicked robot #%d -> selected!\n", picked.robotIndex + 1);
+        std::fflush(stdout);
+        updateWindowTitle();
+    }
+}
+
+void App::toggleSelectedRobotBroken() {
+    const int idx = camera_.selectedRobotIndex();
+    if (idx < 0 || idx >= static_cast<int>(sim_.robots.size())) {
+        return;
+    }
+    Robot& robot = sim_.robots[idx];
+    if (robot.state != RobotState::Broken) {
+        robot.state = RobotState::Broken;
+        robot.speed = 0.0f;
+        if (robot.taskId >= 0) {
+            taskQueue_.onFailed(robot.taskId, grid_, sim_.timeSeconds);
+            robot.taskId = -1;
+            robot.carrying = false;
+        }
+        std::printf("[fleet] robot #%d BROKEN! Stopped at cell (%d,%d)\n",
+                    robot.id, robot.cell.x, robot.cell.z);
+    } else {
+        robot.state = RobotState::Idle;
+        robot.replanCount = 0;
+        robot.waitTimer = 0.0f;
+        std::printf("[fleet] robot #%d REPAIRED! Resuming operations at (%d,%d)\n",
+                    robot.id, robot.cell.x, robot.cell.z);
+    }
+    std::fflush(stdout);
+    audio_.playUIClick();
+    updateWindowTitle();
 }

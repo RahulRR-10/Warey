@@ -506,4 +506,55 @@ inline constexpr float kMinimapRobotWait[4]     = {0.95f, 0.20f, 0.20f, 1.0f};
 // HUD / window title
 inline constexpr double kFpsUpdateInterval = 0.25;
 
+// ---------------------------------------------------------------------------
+// Audio (Phase 11)
+// ---------------------------------------------------------------------------
+inline constexpr const char* kSoundDir = "assets/sounds";
+inline constexpr float kAudioMinDistance = 2.0f;
+inline constexpr float kAudioMaxDistance = 25.0f;
+inline constexpr float kAudioRolloff = 1.0f;
+inline constexpr int   kAudioMaxRobotVoices = 8;
+inline constexpr float kAudioDefaultMasterVolume = 1.0f;
+inline constexpr float kAudioVolumeStep = 0.10f;
+inline constexpr float kAudioAmbientVolume = 0.25f;
+inline constexpr float kAudioAlarmVolume = 0.70f;
+inline constexpr float kAudioConveyorVolume = 0.45f;
+inline constexpr float kAudioRobotMotorVolume = 0.35f;
+inline constexpr float kAudioRobotBeepVolume = 0.40f;
+inline constexpr float kAudioRobotLiftVolume = 0.50f;
+inline constexpr float kAudioConveyorPos[3] = {31.5f, 0.75f, 9.0f};
+
+// ---------------------------------------------------------------------------
+// Picking & Menus (Phase 12)
+// ---------------------------------------------------------------------------
+inline constexpr int   kMouseDragThresholdPixels = 4;
+inline constexpr float kPickingBoxMargin = 0.05f;
+inline constexpr float kHoverHighlightColor[4] = {0.20f, 0.90f, 1.0f, 0.90f};
+inline constexpr float kHoverHighlightFill[4]  = {0.10f, 0.60f, 0.95f, 0.25f};
+
+enum MenuAction : int {
+    kMenuCamOverview = 1,
+    kMenuCamPOV,
+    kMenuCamChase,
+    kMenuCamFreeFly,
+    kMenuCamFlythrough,
+    kMenuCycleRobot,
+    kMenuCycleRobotBack,
+    kMenuDispatchOrder,
+    kMenuToggleAutoOrders,
+    kMenuToggleBreak,
+    kMenuToggleMinimap,
+    kMenuTogglePath,
+    kMenuToggleDebug,
+    kMenuToggleLights,
+    kMenuToggleEmergency,
+    kMenuToggleHUD,
+    kMenuAudioMute,
+    kMenuAudioVolUp,
+    kMenuAudioVolDown,
+    kMenuToggleHelp,
+    kMenuToggleFullscreen,
+    kMenuExit
+};
+
 }  // namespace cfg

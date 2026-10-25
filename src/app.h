@@ -8,8 +8,10 @@
 #include <cstdint>
 #include <vector>
 
+#include "audio.h"
 #include "config.h"
 #include "input.h"
+#include "picking.h"
 #include "render/camera.h"
 #include "render/environment.h"
 #include "render/hud.h"
@@ -54,6 +56,7 @@ public:
     void onMouseMotion(int x, int y);
     void onMousePassiveMotion(int x, int y);
     void onMouseWheel(int direction);
+    void onMenu(int menuOption);
 
     // Stops the main loop. Safe to call more than once.
     void requestExit();
@@ -88,6 +91,9 @@ private:
     void renderDebugOverlay() const;
     void setCameraMode(CameraMode mode);
     void assertNoOverlaps() const;
+    void setupMenus();
+    void handleMouseClick(int x, int y);
+    void toggleSelectedRobotBroken();
 
     static double nowSeconds();
 
@@ -97,6 +103,9 @@ private:
     CameraController camera_;
     LightManager lighting_;
     Hud hud_;
+    AudioManager audio_;
+    Picker picker_;
+    PickResult hoveredSlot_{};
     TextureManager textures_;
     Grid grid_;
     Environment environment_;
@@ -111,6 +120,11 @@ private:
     bool stressSummaryLogged_ = false;
     bool debugOverlay_ = false;
     bool pathOverlay_ = false;
+
+    bool leftMouseDown_ = false;
+    int leftClickStartX_ = 0;
+    int leftClickStartY_ = 0;
+    bool isLeftDragging_ = false;
 
     int viewportWidth_ = cfg::kWindowWidth;
     int viewportHeight_ = cfg::kWindowHeight;

@@ -12,8 +12,8 @@ The freeglut release archive is vendored so the project builds on a machine
 with no GLUT installed. Only the static library is built; demos and man pages
 are disabled in `CMakeLists.txt`.
 
-`stb_image.h` is compiled into the texture loader. `miniaudio.h` is vendored but
-is not compiled yet; it is wired in during Phase 11 (audio).
+`stb_image.h` is compiled into the texture loader. `miniaudio.h` is compiled
+into the Phase 11 audio subsystem (`src/audio.cpp`).
 
 ## Textures
 
@@ -29,9 +29,25 @@ Final CC0 art sources will be listed here when they replace the placeholders.
 
 ## Sounds
 
-No sounds are included yet. Phase 11 populates `assets/sounds/` from CC0
-sources (freesound.org, Pixabay, Kenney) and each file will be listed here with
-its source URL and licence.
+The Phase 11 audio assets in `assets/sounds/` are synthesized 44.1 kHz 16-bit mono
+PCM WAV files created by `tools/generate_sounds.ps1`. All audio assets are original
+synthesized waveforms and effects released as CC0-1.0 / public domain.
+
+| Sound Key | File | Type | Description |
+|---|---|---|---|
+| `beep_backup` | `beep_backup.wav` | 3D loop | Pulsing ~1050 Hz industrial backup warning beeper |
+| `motor_hum` | `motor_hum.wav` | 3D loop | Electric drive traction motor hum with harmonics |
+| `lift_whir` | `lift_whir.wav` | 3D loop | Frequency-modulated electric scissor lift actuator whir |
+| `pick_click` | `pick_click.wav` | 3D one-shot | Solenoid/gripper mechanical latch transient |
+| `box_thud` | `box_thud.wav` | 3D one-shot | Damped cardboard package impact thud |
+| `charge_hum` | `charge_hum.wav` | 3D loop | Electrical inductive charging transformer drone |
+| `alarm_siren` | `alarm_siren.wav` | 2D loop | Emergency mode wailing siren (580 Hz - 1100 Hz) |
+| `conveyor_loop` | `conveyor_loop.wav` | 3D loop | Motorized roller conveyor belt rumble |
+| `ambient_hum` | `ambient_hum.wav` | 2D loop | Quiet warehouse HVAC background tone |
+| `ui_click` | `ui_click.wav` | 2D one-shot | Sharp mechanical UI selection blip |
+
+If sound assets are ever removed, `AudioManager` synthesizes a square-wave fallback
+using `ma_waveform` so execution never halts.
 
 ## Project plan
 

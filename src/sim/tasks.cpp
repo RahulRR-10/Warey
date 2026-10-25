@@ -82,6 +82,38 @@ int TaskQueue::enqueueRandomPick(Grid& grid, double now, bool manual) {
     return task.id;
 }
 
+int TaskQueue::enqueueSpecificPick(Grid& grid, Int2 rackCell, int level, double now, bool manual) {
+    if (!grid.inBounds(rackCell.x, rackCell.z) || !grid.isRack(rackCell.x, rackCell.z)) {
+        return -1;
+    }
+    if (!isPickable(grid, rackCell, level)) {
+        return -1;
+    }
+    const Int2 access = grid.accessCell(rackCell.x, rackCell.z);
+    if (access.x < 0) {
+        return -1;
+    }
+
+    Slot& slot = grid.slot(rackCell.x, rackCell.z, level);
+    slot.reserved = true;
+
+    Task task;
+    task.id = nextId_++;
+    task.rackCell = rackCell;
+    task.level = level;
+    task.accessCell = access;
+    task.status = TaskStatus::Pending;
+    task.createdAt = now;
+    setBayStation(task, chooseBayStation(nullptr));
+    tasks_.push_back(task);
+
+    std::printf("[orders] #%d queued (%s pick): R(%d,%d,L%d) via access (%d,%d)\n",
+                task.id, manual ? "user click" : "specific", rackCell.x, rackCell.z,
+                level, access.x, access.z);
+    std::fflush(stdout);
+    return task.id;
+}
+
 int TaskQueue::chooseTaskForRobot(const Grid& grid,
                                   Task& task,
                                   const std::vector<Robot>& robots,
