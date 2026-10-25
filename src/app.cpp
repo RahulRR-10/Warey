@@ -1,4 +1,4 @@
-﻿// app.cpp
+// app.cpp
 // Application loop plus the Phase 3 warehouse, Phase 5 path overlay, Phase 6
 // robot task and Phase 7 four-robot order queue/dispatcher.
 #include "app.h"
@@ -96,6 +96,7 @@ void App::onInit() {
     const std::size_t loadedTextures = textures_.loadAll(cfg::kTextureDir);
 
     grid_.generate();
+
 #ifndef NDEBUG
     runPathfindingSelfTest();
 #endif
@@ -271,6 +272,15 @@ void App::updateSimulation(double dt) {
     taskQueue_.update(sim_.timeSeconds, dt, grid_, sim_.robots, &reservations_);
     stats_.update(sim_.timeSeconds, dt, sim_.robots);
     stats_.maybePrint(sim_.timeSeconds);
+
+    if (taskQueue_.pendingCount() == 0) {
+        for (Robot& robot : sim_.robots) {
+            if (robot.state == RobotState::Idle && robot.taskId < 0 &&
+                robot.cell != robot.homeCell) {
+                parkRobot(robot, grid_, robot.homeCell, &reservations_);
+            }
+        }
+    }
     assertNoOverlaps();
 
     if (stressMode_ && !stressSummaryLogged_ &&
@@ -835,6 +845,7 @@ void App::setStressMode(bool enabled, int seconds) {
 
 void App::assertNoOverlaps() const {
 #ifndef NDEBUG
+
     for (std::size_t i = 0; i < sim_.robots.size(); ++i) {
         const Robot& a = sim_.robots[i];
         assert(reservations_.owner(a.cell) == a.id);

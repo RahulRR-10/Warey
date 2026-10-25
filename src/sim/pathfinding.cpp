@@ -41,19 +41,25 @@ int cellIndex(const Grid& grid, Int2 cell) {
     return cell.z * grid.width() + cell.x;
 }
 
-// Vertical aisles alternate direction: x = 3, 9, 15 run north (decreasing z)
-// and x = 0, 6, 12 run south (increasing z). Cross-aisles and the open right
-// area stay bidirectional. This removes the common head-on deadlock without
-// constraining horizontal moves.
+// Vertical aisles alternate direction in double-lane pairs:
+// Southbound (increasing z): x = 0, 4, 8, 12
+// Northbound (decreasing z): x = 1, 5, 9, 13
+// Cross-aisles (z <= 1, z in {6, 7}, z >= 11) and the open area (x >= 16)
+// are bidirectional. This eliminates head-on deadlocks in vertical aisles.
 bool oneWayAllows(const Int2& from, const Int2& to) {
-    if (from.x != to.x) {
+    if (from.x != to.x || from.x >= 16) {
         return true;
     }
-    if (from.x % 6 == 0) {
-        return to.z > from.z;
+    if ((from.z <= 1 && to.z <= 1) ||
+        ((from.z == 6 || from.z == 7) && (to.z == 6 || to.z == 7)) ||
+        (from.z >= 11 && to.z >= 11)) {
+        return true;
     }
-    if (from.x % 6 == 3) {
-        return to.z < from.z;
+    if (from.x == 0 || from.x == 4 || from.x == 8 || from.x == 12) {
+        return to.z >= from.z;
+    }
+    if (from.x == 1 || from.x == 5 || from.x == 9 || from.x == 13) {
+        return to.z <= from.z;
     }
     return true;
 }

@@ -141,5 +141,5 @@ PathResult findRobotPath(const Grid& grid,
         }
     }
 
-    return findPath(grid, start, goal, blocked);
+    return findPath(grid, start, goal, blocked, true);
 }

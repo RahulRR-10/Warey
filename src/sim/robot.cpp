@@ -94,10 +94,8 @@ void setPath(Robot& robot, const Grid& grid, const PathResult& result,
     if (reservations != nullptr) {
         reservations->releaseAllExcept(robot.id, robot.cell);
         reservations->tryLock(robot.id, robot.cell);
-        if (!reservations->reservePath(robot.id, robot.path)) {
-            std::printf("[traffic] robot #%d could not reserve its full route\n",
-                        robot.id);
-            std::fflush(stdout);
+        if (nextState == RobotState::ToBay && robot.taskBayAccessCell.x >= 0) {
+            reservations->tryLock(robot.id, robot.taskBayAccessCell);
         }
     }
 }
@@ -382,10 +380,6 @@ bool assignPickTask(Robot& robot,
     if (toRack.empty()) {
         return false;
     }
-    if (reservations != nullptr &&
-        !reservations->reservePath(robot.id, toRack.cells)) {
-        return false;
-    }
 
     robot.taskId = taskId;
     robot.taskRackCell = rackCell;
@@ -412,19 +406,22 @@ bool planBayRoute(Robot& robot,
     auto tryStation = [&](int station) {
         const Int2 access{cfg::kRobotBayAccessCells[station][0],
                           cfg::kRobotBayAccessCells[station][1]};
+        if (reservations != nullptr &&
+            reservations->lockedByOther(access, robot.id)) {
+            return false;
+        }
         const PathResult route =
             findRobotPath(grid, robot.cell, access, blocked);
         if (!route.found) {
-            return false;
-        }
-        if (reservations != nullptr &&
-            !reservations->reservePath(robot.id, route.cells)) {
             return false;
         }
         robot.taskBayAccessCell = access;
         robot.taskBayDropCell =
             Int2{cfg::kRobotBayDropCells[station][0],
                  cfg::kRobotBayDropCells[station][1]};
+        if (reservations != nullptr) {
+            reservations->tryLock(robot.id, access);
+        }
         setPath(robot, grid, route, RobotState::ToBay, reservations);
         return true;
     };
@@ -485,10 +482,6 @@ bool parkRobot(Robot& robot,
     const PathResult route =
         findRobotPath(grid, robot.cell, homeCell, blocked);
     if (route.empty()) {
-        return false;
-    }
-    if (reservations != nullptr &&
-        !reservations->reservePath(robot.id, route.cells)) {
         return false;
     }
     setPath(robot, grid, route, RobotState::ToParking, reservations);
@@ -613,6 +606,9 @@ RobotEvent updateRobot(Robot& robot,
 
                     robot.carrying = false;
                     clearTask(robot);
+                    if (reservations != nullptr) {
+                        reservations->releaseAllExcept(robot.id, robot.cell);
+                    }
                 }
             }
             break;

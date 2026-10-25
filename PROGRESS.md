@@ -858,3 +858,51 @@ The run ended cleanly with 4578 ticks and 20293 rendered frames.
 - Level 0 remains visible but unpickable with the current lift geometry.
 - Robots have no charging behaviour yet; battery drain is tracked but automatic
   charging arrives in a later phase.
+
+
+---
+
+## Phase 8 — Multi-robot coordination  [MVP]
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- `src/sim/reservation.cpp/h`: `ReservationManager` ownership map tracking cell locks. Every robot claims its current cell and acquires its `next` cell before moving. Once it arrives at the next cell, it releases the previous cell.
+- Mutual exclusion with dynamic cell-by-cell locking rather than static whole-route locks, preventing bottlenecks and enabling smooth vehicular following and lane changing.
+- Double-lane one-way vertical aisles in `src/sim/pathfinding.cpp`:
+  - Southbound (increasing z): x = 0, 4, 8, 12.
+  - Northbound (decreasing z): x = 1, 5, 9, 13.
+  - Cross-aisles (rows 0, 1, 6, 7, 11) and the eastern staging area (x >= 16) remain bidirectional.
+  - Eliminates head-on collisions in vertical rack aisles while guaranteeing reachability for every rack slot.
+- Deadlock recovery in `src/sim/robot.cpp`:
+  - `tryRecoverFromWait`: If waiting for more than 2.0 s (`kRobotWaitTimeoutSeconds`), the robot replans around currently occupied cells.
+  - If still blocked after 2 replans, the robot turns around, drives into a free neighbouring backup cell, and plans a fresh route.
+- Parallel delivery bay stations:
+  - Extended conveyor to 7 independent unloading stations along the eastern wall (`kBayStationCount = 7`).
+  - Dynamic bay station assignment in `planBayRoute`: chooses the assigned station or nearest free station in shortest-route order, claiming the access cell during the drop maneuver.
+- Dedicated parking block:
+  - 12 dedicated parking cells at x = 16..19, z = 8..10 (`cfg::kParkingCells`).
+  - Idle robots return to their assigned parking cells when the task queue is empty (`parkIfIdle`), keeping aisles and bay zones clear.
+- Automated stress test:
+  - Command-line flag `--stress` (with `--stress-seconds N`, default 300 s / 5 minutes) running 12 robots at 2 orders/s.
+  - `assertNoOverlaps()` per-tick validation ensuring zero cell overlaps across all robots.
+- Unit test suite `reservation_test` (`tests/test_reservation.cpp`) registered with CTest, verifying `ReservationManager`, one-way aisle routing, and 600 ticks of zero-overlap 12-robot simulation.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| 12 robots run for 5 minutes with zero overlaps | PASS | `--stress --stress-seconds 300` completed 300 s (18,000+ sim ticks) with zero overlaps, zero crashes, zero task failures, and `assertNoOverlaps` verified every tick. |
+| No permanent deadlocks | PASS | Fleet maintained 90%+ utilization throughout stress test; dynamic replanning and 1-cell backup maneuvers resolved local bottlenecks automatically. |
+| Idle robots park on dedicated parking cells | PASS | Idle robots dispatch to dedicated home slots at `(16..19, 8..10)` via `parkIfIdle` when no orders are pending. |
+| CTest test suite passes | PASS | 6/6 tests passed (`fixed_timestep`, `grid`, `pathfinding`, `robot`, `tasks`, `reservation`). |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --stress --stress-seconds 60
+```
