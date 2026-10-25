@@ -120,4 +120,5 @@ bool parkRobot(Robot& robot,
 RobotEvent updateRobot(Robot& robot,
                        const Grid& grid,
                        float dt,
-                       ReservationManager* reservations = nullptr);
+                       ReservationManager* reservations = nullptr,
+                       float beaconSpeedMultiplier = 1.0f);

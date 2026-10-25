@@ -10,6 +10,7 @@
 
 #include "config.h"
 #include "render/draw_utils.h"
+#include "render/lighting.h"
 #include "render/textures.h"
 
 namespace {
@@ -433,23 +434,43 @@ void drawBeacon(const Robot& robot, const TextureManager& textures) {
 
 }  // namespace
 
-void drawRobot(const Robot& robot, const TextureManager& textures) {
+void drawRobot(const Robot& robot, const TextureManager& textures, bool platformOnly) {
     glPushMatrix();
     glTranslatef(robot.pos.x, robot.pos.y, robot.pos.z);
     glRotatef(radToDeg(robot.heading), 0.0f, 1.0f, 0.0f);
     glColor3f(1.0f, 1.0f, 1.0f);
 
+    if (platformOnly) {
+        LightManager::applySteelMaterial();
+        drawLift(robot, textures);
+        LightManager::applyCardboardMaterial();
+        drawCarriedBox(robot, textures);
+        LightManager::applyDefaultMaterial();
+        glColor3f(1.0f, 1.0f, 1.0f);
+        textures.unbind();
+        glPopMatrix();
+        return;
+    }
+
+    LightManager::applySteelMaterial();
     drawWheel(robot, textures, cfg::kRobotWheelX, cfg::kRobotWheelZ);
     drawWheel(robot, textures, cfg::kRobotWheelX, -cfg::kRobotWheelZ);
     drawWheel(robot, textures, -cfg::kRobotWheelX, cfg::kRobotWheelZ);
     drawWheel(robot, textures, -cfg::kRobotWheelX, -cfg::kRobotWheelZ);
 
+    LightManager::applyGlossyPaintMaterial();
     drawChassis(textures);
     drawWarningDecals(textures);
+
+    LightManager::applySteelMaterial();
     drawLift(robot, textures);
+
+    LightManager::applyCardboardMaterial();
     drawCarriedBox(robot, textures);
+
     drawBeacon(robot, textures);
 
+    LightManager::applyDefaultMaterial();
     glColor3f(1.0f, 1.0f, 1.0f);
     textures.unbind();
     glPopMatrix();

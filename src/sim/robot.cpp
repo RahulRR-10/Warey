@@ -545,11 +545,12 @@ bool parkRobot(Robot& robot,
 RobotEvent updateRobot(Robot& robot,
                        const Grid& grid,
                        float dt,
-                       ReservationManager* reservations) {
+                       ReservationManager* reservations,
+                       float beaconSpeedMultiplier) {
     RobotEvent event;
 
     robot.beaconAngle = std::fmod(
-        robot.beaconAngle + cfg::kRobotBeaconSpeed * dt, 2.0f * kPi);
+        robot.beaconAngle + cfg::kRobotBeaconSpeed * beaconSpeedMultiplier * dt, 2.0f * kPi);
     robot.battery = clampf(robot.battery, 0.0f, 1.0f);
 
     switch (robot.state) {

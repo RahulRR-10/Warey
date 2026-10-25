@@ -906,3 +906,116 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 .\build\bin\Release\warehouse_twin.exe --stress --stress-seconds 60
 ```
+
+---
+
+## Phase 9 — Lighting system
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- `src/render/lighting.h` and `src/render/lighting.cpp`:
+  - `LightManager` class enforcing a strict 8-light budget (`GL_LIGHT0`–`GL_LIGHT7`) for OpenGL 1.1/2.1 fixed-function compatibility.
+  - `GL_LIGHT0`: Directional key fill from high elevation (`(12, 18, 6)`), simulating primary overhead illumination.
+  - `GL_LIGHT1`: Positional warm warehouse center fill (`(12, 5, 6)`), lighting interior aisles and bay staging zones with quadratic distance attenuation.
+  - `GL_LIGHT2`–`GL_LIGHT7`: Dynamic dynamic spotlights assigned to the robots nearest to the active camera.
+  - Distance hysteresis & smooth fading:
+    - Distance-to-camera scoring with a hysteresis margin (`kLightHysteresisMargin = 2.0m`) prevents light assignment oscillation and popping when robots are equidistant.
+    - Continuous alpha fade (`kLightFadeSpeed = 4.0 / s`, 0.25 s fade time) smoothly ramps light diffuse/specular intensity in and out during assignment changes.
+  - Beacon sweep spotlight:
+    - Nearest robot uses `GL_LIGHT7` as a rotating beacon spotlight synchronized with its rotating physical beacon geometry.
+  - Ceiling light toggle (`L` key):
+    - Overhead light fixture boxes rendered dynamically via `EnvironmentRenderer::renderLightFixtures()`.
+    - Pressing `L` turns off fixture glow and lowers warehouse ambient and center positional illumination.
+  - Emergency mode (`E` key):
+    - Ambient and key diffuse drop to 15% with deep red emergency hue (`kEmergencyLightDiffuse = {0.85f, 0.08f, 0.08f, 1.0f}`).
+    - Beacons spin at 3x angular speed (`beaconSpeedMultiplier = 3.0f`) emitting flashing emergency sweeps.
+    - Exiting emergency mode restores the exact previous lighting state and beacon speeds.
+  - Material helper definitions (`applyMaterial`):
+    - Steel material for racks, lift masts, forks, and wheel rims (specular 0.6, shininess 64.0).
+    - Matte cardboard for boxes and carried/dropped inventory (specular 0.05, shininess 4.0).
+    - Glossy paint for robot chassis and battery chargers (specular 0.4, shininess 48.0).
+    - Polished concrete floor material (specular 0.2, shininess 16.0).
+- Unit test suite `lighting_test` (`tests/test_lighting.cpp`):
+  - Headless verification of material coefficients, emergency color ratios, hysteresis margin thresholding, and continuous fade alpha integration.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Strict 8-light OpenGL budget adhered to | PASS | `LightManager` uses exactly `GL_LIGHT0`..`GL_LIGHT7`; dynamic robot headlights and beacon sweep dynamically allocate slots 2..7. |
+| Nearest-robot headlight assignment with hysteresis | PASS | `tests/test_lighting.cpp` validates distance margin (`kLightHysteresisMargin`); robots do not steal lights without exceeding margin. |
+| Smooth light fading | PASS | 0.25 s exponential/linear blend avoids sudden light popping on allocation shifts. |
+| Ceiling light fixtures toggleable with `L` | PASS | Fixtures dim and ambient drops when toggled; verified live and in render pipeline. |
+| Emergency mode with red lighting & 3x beacon speed (`E`) | PASS | Live run verifies deep red ambient/diffuse, 3x beacon rotation, and clean state restoration on exit. |
+| Physically distinct materials applied | PASS | Steel (masts/racks), matte cardboard (cartons), glossy paint (chassis), and concrete (floor) verified via `test_lighting.cpp`. |
+| CTest test suite passes | PASS | `lighting_test` passed (100% assertions met). |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release -R lighting --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --frames 300
+```
+
+---
+
+## Phase 10 — Cameras II: POV, chase, minimap, flythrough
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- Camera modes selectable via keys `1`–`5` (`src/render/camera.h`, `src/render/camera.cpp`):
+  - `1`: Overview orbit camera (pitch, yaw, distance, pan).
+  - `2`: Robot POV camera:
+    - Eye mounted at front-top of selected robot chassis (`y = 0.55m`).
+    - Eye dynamically raises with the fork carriage (`platformY * 0.75f`).
+    - Tilt downward toward the rack face during pick and drop maneuvers (`-18 deg`).
+    - Speed-proportional walking/driving head bob oscillation (`0.025m` amplitude).
+    - First-person clip prevention: `RobotModel::render(..., platformOnly = true)` renders only the lift carriage, forks, and carried box for the active POV robot, keeping the chassis from occluding the near plane while retaining full immersion.
+  - `3`: Robot chase camera:
+    - Smoothly follows behind and above the selected robot using a critically-damped spring-damper system (`stiffness = 8.0f`, `damping = 0.85f`).
+  - `4`: Free-fly camera (existing WASD/QE 6DOF with mouse look).
+  - `5`: Cinematic flythrough camera:
+    - Seamlessly loops along a 7-waypoint closed Catmull-Rom spline around warehouse perimeters, aisles, and staging bays.
+- Robot selection and floor ring:
+  - `TAB` cycles selection to the next robot; `Shift+TAB` cycles to previous robot.
+  - Selected robot renders a pulsating 3D selection ring on the warehouse floor (`Hud::renderSelectionRing`).
+- Smooth camera transitions:
+  - Blends eye position and look-at target over 0.8 s using cubic smoothstep (`smoothStep`) interpolation when switching camera modes or cycling robots in POV/Chase modes.
+- Minimap inset (`M` key) (`src/render/hud.h`, `src/render/hud.cpp`):
+  - Orthographic top-down map rendered in the top-right corner of the screen.
+  - Isolated viewport and scissor clipping (`glViewport` + `glScissor` + `glClear(GL_DEPTH_BUFFER_BIT)`).
+  - Color-coded rendering of rack blocks, aisles, bay stations, charging pads, parking slots, active robot paths, and robot markers by state (`Idle`, `ToRack`, `Pick`, `ToBay`, `Drop`, `ToParking`, `Charging`).
+  - Active selected robot highlighted with a pulsing reticle marker.
+- Screen-space HUD bar:
+  - Top status bar displaying active camera mode, selected robot ID, battery percentage, state, active task ID, ceiling light status, and emergency alert banner.
+- Unit test suite `camera_test` (`tests/test_camera.cpp`):
+  - Headless verification of cubic smoothstep interpolation, Catmull-Rom spline looping, transition monotonicity, and waypoint bounding.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| 5 distinct camera modes (`1`–`5`) operational | PASS | Overview (1), POV (2), Chase (3), Free-Fly (4), Flythrough (5) fully implemented and verified. |
+| Robot POV camera raises with lift and tilts down | PASS | Eye raises with `platformY * 0.75f` and tilts downward during pick/drop; `platformOnly` prevents chassis clipping. |
+| Chase camera follows with spring-damper lag | PASS | Chase camera smoothly tracks robot orientation and position without jitter. |
+| Flythrough camera loops 7-waypoint Catmull-Rom spline | PASS | Spline evaluation passes `camera_test` continuity and boundary checks. |
+| Smooth 0.8 s transitions between cameras and targets | PASS | `smoothStep` interpolation verified monotonic and normalized over 0.8 s in `test_camera.cpp`. |
+| Minimap inset toggles with `M` | PASS | Orthographic top-right inset with depth-scissor clipping correctly depicts grid, bays, robots, and paths. |
+| HUD status bar presents fleet and camera state | PASS | Renders camera mode, selected robot stats, battery, and emergency banners. |
+| CTest test suite passes | PASS | 8/8 tests passed (`fixed_timestep`, `grid`, `pathfinding`, `robot`, `tasks`, `reservation`, `camera`, `lighting`). |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --frames 300
+```
+

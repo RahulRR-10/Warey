@@ -27,25 +27,75 @@ inline constexpr double kMaxFrameDelta         = 0.1;        // clamp a stalled 
 inline constexpr int    kMaxSimStepsPerFrame   = 8;          // spiral-of-death guard
 
 // ---------------------------------------------------------------------------
-// Lighting (temporary until Phase 9's LightManager)
+// Lighting (Phase 9 LightManager)
 // ---------------------------------------------------------------------------
 inline constexpr float kClearColor[4] = {0.045f, 0.052f, 0.065f, 1.0f};
-inline constexpr float kAmbientLight[4] = {0.28f, 0.29f, 0.33f, 1.0f};
 
-// Directional key light. w = 0 means "infinitely far"; the vector points from
-// the scene towards the light.
-inline constexpr float kKeyLightPosition[4] = {0.45f, 1.0f, 0.65f, 0.0f};
-inline constexpr float kKeyLightDiffuse[4]  = {0.95f, 0.93f, 0.88f, 1.0f};
+// Directional key light (GL_LIGHT0). w = 0 means directional.
+inline constexpr float kKeyLightPosition[4]     = {0.45f, 1.0f, 0.65f, 0.0f};
+inline constexpr float kKeyLightDiffuse[4]      = {0.65f, 0.65f, 0.60f, 1.0f};
+inline constexpr float kKeyLightSpecular[4]     = {0.40f, 0.40f, 0.40f, 1.0f};
+inline constexpr float kKeyLightOffDiffuse[4]   = {0.04f, 0.04f, 0.06f, 1.0f};
+inline constexpr float kKeyLightEmergency[4]    = {0.38f, 0.04f, 0.04f, 1.0f};
 
-// A dim opposite-direction fill keeps the rack backs and side faces readable
-// until the Phase 9 lighting pass.
+// Center warm positional light (GL_LIGHT1).
+inline constexpr float kCenterLightDiffuse[4]   = {0.85f, 0.82f, 0.72f, 1.0f};
+inline constexpr float kCenterLightSpecular[4]  = {0.70f, 0.68f, 0.60f, 1.0f};
+inline constexpr float kCenterLightEmergency[4] = {0.55f, 0.04f, 0.04f, 1.0f};
+inline constexpr float kCenterLightAttenuationConst  = 1.0f;
+inline constexpr float kCenterLightAttenuationLinear = 0.018f;
+inline constexpr float kCenterLightAttenuationQuad   = 0.0012f;
+
+// Fill light (Phase 0 fallback compatibility)
 inline constexpr float kFillLightPosition[4] = {-0.45f, 0.65f, -0.55f, 0.0f};
 inline constexpr float kFillLightDiffuse[4]  = {0.30f, 0.31f, 0.35f, 1.0f};
 
-// Separate-specular material. Textures are modulated by diffuse lighting and
-// the highlight is added afterwards (GL_SEPARATE_SPECULAR_COLOR).
-inline constexpr float kMaterialSpecular[4] = {0.18f, 0.18f, 0.18f, 1.0f};
-inline constexpr float kMaterialShininess = 24.0f;
+// Ambient light levels
+inline constexpr float kAmbientLight[4]          = {0.18f, 0.18f, 0.20f, 1.0f};
+inline constexpr float kAmbientLightCeilingOff[4]= {0.05f, 0.05f, 0.06f, 1.0f};
+inline constexpr float kAmbientLightEmergency[4] = {0.12f, 0.02f, 0.02f, 1.0f};
+
+// Headlights (GL_LIGHT2 - GL_LIGHT7 spotlights)
+inline constexpr float kHeadlightCutoffDeg          = 30.0f;
+inline constexpr float kHeadlightExponent           = 18.0f;
+inline constexpr float kHeadlightAttenuationConst   = 1.0f;
+inline constexpr float kHeadlightAttenuationLinear  = 0.06f;
+inline constexpr float kHeadlightAttenuationQuad    = 0.015f;
+inline constexpr float kHeadlightDiffuse[4]         = {1.0f, 0.96f, 0.88f, 1.0f};
+inline constexpr float kHeadlightSpecular[4]        = {1.0f, 0.98f, 0.92f, 1.0f};
+inline constexpr float kHeadlightHysteresisMargin   = 2.0f;   // meters
+inline constexpr float kHeadlightFadeSeconds        = 0.25f;  // smooth fade in/out
+inline constexpr float kHeadlightOffsetY            = 0.32f;
+inline constexpr float kHeadlightOffsetZ            = 0.45f;
+inline constexpr float kHeadlightPitchDeg           = -8.0f;  // slight dip to pool on floor/racks
+
+// Amber beacon rotating sweep light (GL_LIGHT7 / nearest robot)
+inline constexpr float kBeaconSweepCutoffDeg        = 35.0f;
+inline constexpr float kBeaconSweepExponent         = 12.0f;
+inline constexpr float kBeaconSweepDiffuse[4]       = {1.0f, 0.62f, 0.08f, 1.0f};
+inline constexpr float kBeaconSweepSpecular[4]      = {1.0f, 0.70f, 0.15f, 1.0f};
+inline constexpr float kBeaconEmergencySpeedMult    = 3.0f;
+
+// Materials
+inline constexpr float kMaterialSpecular[4]         = {0.18f, 0.18f, 0.18f, 1.0f};
+inline constexpr float kMaterialShininess           = 24.0f;
+
+inline constexpr float kMaterialSteelSpecular[4]    = {0.75f, 0.78f, 0.85f, 1.0f};
+inline constexpr float kMaterialSteelShininess      = 64.0f;
+
+inline constexpr float kMaterialCardboardSpecular[4]= {0.04f, 0.04f, 0.04f, 1.0f};
+inline constexpr float kMaterialCardboardShininess  = 4.0f;
+
+inline constexpr float kMaterialPaintSpecular[4]    = {0.45f, 0.45f, 0.45f, 1.0f};
+inline constexpr float kMaterialPaintShininess      = 32.0f;
+
+inline constexpr float kMaterialFloorSpecular[4]    = {0.15f, 0.15f, 0.15f, 1.0f};
+inline constexpr float kMaterialFloorShininess      = 16.0f;
+
+// Ceiling light fixtures
+inline constexpr float kLightStripColor[3]          = {1.0f, 0.96f, 0.82f};
+inline constexpr float kLightStripOffColor[3]       = {0.12f, 0.12f, 0.12f};
+inline constexpr float kLightStripEmergencyColor[3] = {0.95f, 0.15f, 0.15f};
 
 // ---------------------------------------------------------------------------
 // Textures
@@ -70,9 +120,6 @@ inline constexpr float kCellSize = 1.5f;   // metres per cell
 inline constexpr int   kGridWidth = 24;    // cells along X
 inline constexpr int   kGridHeight = 12;   // cells along Z
 
-// Legend: '#' rack, '.' aisle, 'B' delivery bay, 'C' charging station.
-// Rows are fixed-width; Grid::generate() validates each row at startup and
-// reports malformed rows instead of silently building a broken layout.
 inline constexpr char kMapRows[kGridHeight][kGridWidth + 1] = {
     "C.C.C.C.C...............",
     "........................",
@@ -88,8 +135,7 @@ inline constexpr char kMapRows[kGridHeight][kGridWidth + 1] = {
     "........................",
 };
 
-// Rack storage levels. The shelf height is the top of the supporting beam and
-// the bottom of a box stored on that level.
+// Rack storage levels
 inline constexpr int   kRackLevels = 4;
 inline constexpr float kRackShelfHeights[kRackLevels] = {0.30f, 1.20f, 2.10f, 3.00f};
 inline constexpr float kRackHeight = 3.60f;
@@ -106,7 +152,7 @@ inline constexpr float kShelfPlateThickness = 0.05f;
 
 inline constexpr float kCeilingHeight = 6.0f;
 
-// One-cell margin around the map. The floor and walls use these bounds.
+// One-cell margin around the map
 inline constexpr float kFloorOriginX = -kCellSize;
 inline constexpr float kFloorOriginZ = -kCellSize;
 inline constexpr float kFloorWidth = (kGridWidth + 2) * kCellSize;
@@ -117,8 +163,7 @@ inline constexpr float kWarehouseCenterX = 0.5f * kWarehouseWidth;
 inline constexpr float kWarehouseCenterZ = 0.5f * kWarehouseDepth;
 inline constexpr float kWallHeight = kCeilingHeight;
 
-// Floor/ceiling tessellation. About 1.5 m per vertex keeps per-vertex lighting
-// smooth once Phase 9 adds real lights.
+// Floor/ceiling tessellation
 inline constexpr int kFloorSubdivX = 26;
 inline constexpr int kFloorSubdivZ = 14;
 inline constexpr int kWallSubdivLength = 26;
@@ -178,14 +223,10 @@ inline constexpr float kChargerPanelColor[3] = {0.15f, 1.0f, 0.35f};
 
 inline constexpr float kLightStripY = 5.97f;
 inline constexpr float kLightStripWidth = 0.35f;
-inline constexpr float kLightStripColor[3] = {1.0f, 0.96f, 0.82f};
 
 // ---------------------------------------------------------------------------
 // Shuttle robot (Phase 4)
 // ---------------------------------------------------------------------------
-// The body follows build-plan section 3: 0.9 x 0.35 x 0.9 m. Robot geometry is
-// modelled in local space with +Z forward and +Y up. The renderer clamps the
-// platform to the lift range but never writes back to the Robot state.
 inline constexpr float kRobotBodyWidth = 0.90f;
 inline constexpr float kRobotBodyHeight = 0.35f;
 inline constexpr float kRobotBodyDepth = 0.90f;
@@ -215,7 +256,7 @@ inline constexpr float kRobotPlatformDepth = 0.88f;
 inline constexpr float kRobotPlatformThickness = 0.06f;
 inline constexpr float kRobotLiftMin = 0.80f;   // retracted platform surface
 inline constexpr float kRobotLiftMax = 3.30f;   // top rack level + clearance
-inline constexpr float kRobotLiftSpeed = 1.5f;  // m/s, used by Phase 6
+inline constexpr float kRobotLiftSpeed = 1.5f;  // m/s
 
 inline constexpr float kRobotScissorX = 0.31f;
 inline constexpr float kRobotScissorBaseZ = 0.32f;
@@ -262,7 +303,7 @@ inline constexpr float kRobotBeaconVaneOffset = 0.09f;
 // Robot motion and task scene (Phase 6)
 // ---------------------------------------------------------------------------
 inline constexpr float kRobotMaxSpeed = 2.0f;          // m/s
-inline constexpr float kRobotAcceleration = 3.0f;      // m/s^2, used to brake too
+inline constexpr float kRobotAcceleration = 3.0f;      // m/s^2
 inline constexpr float kRobotTurnRate = 3.14159265358979323846f;  // 180 deg/s
 inline constexpr float kRobotHeadingTolerance = 0.02f; // radians
 inline constexpr float kRobotBatteryPerMeter = 0.0015f;
@@ -272,10 +313,6 @@ inline constexpr float kRobotBeaconSpeed = 3.2f;       // rad/s
 inline constexpr float kRobotPickSeconds = 0.50f;      // transfer dwell
 inline constexpr float kRobotDropSeconds = 0.50f;      // drop dwell
 
-// Phase 6 robot geometry and the shared bay approach. The conveyor occupies
-// the bay cells, so a robot stops at the adjacent aisle cell (20,6) and
-// extends its forks toward the drop cell (21,6). Phase 7 spawns the fleet along
-// the bottom cross-aisle; kRobotSpawnX/Z remain the Phase 6 test position.
 inline constexpr int kRobotSpawnX = 20;
 inline constexpr int kRobotSpawnZ = 11;
 inline constexpr int kRobotBayAccessX = 20;
@@ -283,8 +320,7 @@ inline constexpr int kRobotBayAccessZ = 6;
 inline constexpr int kRobotBayDropX = 21;
 inline constexpr int kRobotBayDropZ = 6;
 
-// Phase 8 parallel bay stations. The conveyor has three rows, so three robots
-// can approach and unload independently instead of queuing for one cell.
+// Phase 8 parallel bay stations
 inline constexpr int kBayStationCount = 7;
 inline constexpr int kRobotBayAccessCells[kBayStationCount][2] = {
     {20, 2}, {20, 3}, {20, 4}, {20, 5},
@@ -295,15 +331,11 @@ inline constexpr int kRobotBayDropCells[kBayStationCount][2] = {
     {21, 6}, {21, 7}, {21, 8},
 };
 
-// The retracted platform is 0.80 m, above the lowest shelf (0.30 m). Phase 6
-// therefore dispatches pick tasks from levels 1-3; level 0 remains visible
-// inventory but is deferred until the lift geometry supports a lower pick.
 inline constexpr int kRobotMinPickLevel = 1;
-
 inline constexpr unsigned int kRobotRandomSeed = 20261024u;
 inline constexpr int kBayDropVisualLimit = 6;
 
-// Phase 7 fleet, order and stats configuration.
+// Fleet and orders
 inline constexpr int kRobotCount = 4;
 inline constexpr int kRobotSpawnCells[kRobotCount][2] = {
     {20, 11},
@@ -318,23 +350,17 @@ inline constexpr int kTaskInitialOrders = 4;
 inline constexpr float kStatsPrintIntervalSeconds = 5.0f;
 inline constexpr float kStatsWindowSeconds = 60.0f;
 
-// Phase 8 traffic and stress-test configuration. The right-hand open area
-// holds a 4 x 3 block of dedicated parking cells, away from the rack aisles and
-// clear of the conveyor bay.
+// Traffic and parking
 inline constexpr float kRobotWaitTimeoutSeconds = 1.5f;
 inline constexpr int kRobotMaxReplans = 5;
-
-// Cooperative traffic management. Windowed A* uses a time dimension to avoid
-// future conflicts; the priority system resolves deadlocks by having lower-
-// priority robots yield to higher-priority ones.
-inline constexpr int kTrafficWindowSteps = 16;        // time steps for windowed planning
-inline constexpr float kTrafficCongestionRadius = 3;  // cells; robots within this radius are "nearby"
-inline constexpr float kTrafficYieldProbability = 0.7f; // chance a low-priority robot yields
-inline constexpr int kDeadlockDetectionWindow = 180;  // ticks to detect deadlock (3 seconds)
-inline constexpr float kDeadlockTeleportTimeout = 10.0f; // seconds before emergency recovery
-inline constexpr int kTrafficPriorityLevels = 4;      // idle < toRack < toBay < carrying
-inline constexpr float kRobotMinWaitBeforeReplan = 0.5f; // seconds before first replan attempt
-inline constexpr int kTrafficMaxConcurrentAisle = 3;  // max robots in same aisle corridor
+inline constexpr int kTrafficWindowSteps = 16;
+inline constexpr float kTrafficCongestionRadius = 3;
+inline constexpr float kTrafficYieldProbability = 0.7f;
+inline constexpr int kDeadlockDetectionWindow = 180;
+inline constexpr float kDeadlockTeleportTimeout = 10.0f;
+inline constexpr int kTrafficPriorityLevels = 4;
+inline constexpr float kRobotMinWaitBeforeReplan = 0.5f;
+inline constexpr int kTrafficMaxConcurrentAisle = 3;
 inline constexpr int kStressRobotCount = 12;
 inline constexpr int kParkingCellCount = 12;
 inline constexpr int kParkingCells[kParkingCellCount][2] = {
@@ -342,17 +368,16 @@ inline constexpr int kParkingCells[kParkingCellCount][2] = {
     {16, 9}, {17, 9}, {18, 9}, {19, 9},
     {16, 10}, {17, 10}, {18, 10}, {19, 10},
 };
-inline constexpr float kStressOrderRatePerSecond = 2.0f;  // one order / 0.5 s
+inline constexpr float kStressOrderRatePerSecond = 2.0f;
 inline constexpr int kStressDurationSeconds = 300;
 
-// Phase 4 test scene: one robot patrols a circle in the open staging area so
-// the hierarchy, wheel spin and lift can be inspected without the Phase 6 FSM.
+// Phase 4 test scene constants
 inline constexpr float kRobotDemoCenterX = 27.75f;
 inline constexpr float kRobotDemoCenterZ = 12.75f;
 inline constexpr float kRobotDemoRadius = 2.80f;
-inline constexpr float kRobotDemoAngularSpeed = 0.22f;  // rad/s
-inline constexpr float kRobotDemoLiftPeriod = 14.0f;    // seconds per cycle
-inline constexpr float kRobotDemoBeaconSpeed = 3.2f;    // rad/s
+inline constexpr float kRobotDemoAngularSpeed = 0.22f;
+inline constexpr float kRobotDemoLiftPeriod = 14.0f;
+inline constexpr float kRobotDemoBeaconSpeed = 3.2f;
 inline constexpr float kRobotDemoStartBattery = 0.87f;
 
 // ---------------------------------------------------------------------------
@@ -371,15 +396,12 @@ inline constexpr float kDebugAxisZColor[3] = {0.30f, 0.45f, 0.95f};
 // ---------------------------------------------------------------------------
 // Pathfinding overlay (Phase 5)
 // ---------------------------------------------------------------------------
-// The demo route starts beside a rack and ends in the open staging area. It
-// uses the bottom cross-aisle, has three turn points and stays clear of every
-// rack cell. T toggles the overlay.
 inline constexpr int   kPathDemoStartX = 3;
 inline constexpr int   kPathDemoStartZ = 9;
 inline constexpr int   kPathDemoGoalX = 20;
 inline constexpr int   kPathDemoGoalZ = 6;
 
-inline constexpr float kPathY = 0.045f;  // above the floor decals and debug grid
+inline constexpr float kPathY = 0.045f;
 inline constexpr float kPathGlowLineWidth = 9.0f;
 inline constexpr float kPathCoreLineWidth = 3.0f;
 inline constexpr float kPathGlowColor[4] = {0.05f, 0.55f, 0.90f, 0.22f};
@@ -391,13 +413,14 @@ inline constexpr float kPathStartColor[4] = {0.25f, 1.00f, 0.45f, 1.00f};
 inline constexpr float kPathGoalColor[4] = {1.00f, 0.35f, 0.22f, 1.00f};
 
 // ---------------------------------------------------------------------------
-// Cameras (Phase 1)
+// Cameras (Phase 1 & Phase 10)
 // ---------------------------------------------------------------------------
 inline constexpr float kCameraFovYDeg = 60.0f;
 inline constexpr float kCameraNearPlane = 0.1f;
 inline constexpr float kCameraFarPlane = 300.0f;
+inline constexpr float kCameraTransitionDuration = 0.8f; // seconds
 
-// Overview orbit camera. The target is the centre of the warehouse floor.
+// 1: Overview orbit camera
 inline constexpr float kOverviewTarget[3] = {
     kWarehouseCenterX, 1.40f, kWarehouseCenterZ
 };
@@ -406,26 +429,81 @@ inline constexpr float kOverviewStartPitchDeg = 35.0f;
 inline constexpr float kOverviewStartDistance = 34.0f;
 inline constexpr float kOverviewMinDistance = 3.0f;
 inline constexpr float kOverviewMaxDistance = 90.0f;
-inline constexpr float kOverviewMinPitchDeg = 5.0f;   // keeps the eye above the floor
-inline constexpr float kOverviewMaxPitchDeg = 85.0f;  // avoids the gimbal pole
+inline constexpr float kOverviewMinPitchDeg = 5.0f;
+inline constexpr float kOverviewMaxPitchDeg = 85.0f;
 inline constexpr float kOverviewOrbitSensitivityDegPerPixel = 0.25f;
-inline constexpr float kOverviewZoomFactor = 1.15f;   // per wheel notch
+inline constexpr float kOverviewZoomFactor = 1.15f;
 
-// Free-fly camera: start inside the open right-hand aisle looking back at the
-// rack field. WASD/QE and Shift are handled by FreeFlyCamera.
+// 2: Robot POV camera
+inline constexpr float kRobotPovEyeY = 0.52f;
+inline constexpr float kRobotPovEyeZ = 0.42f;
+inline constexpr float kRobotPovLiftEyeRatio = 0.90f;
+inline constexpr float kRobotPovRackTiltRatio = 0.22f;
+inline constexpr float kRobotPovBobFrequency = 10.0f;
+inline constexpr float kRobotPovBobAmplitude = 0.025f;
+
+// 3: Chase camera
+inline constexpr float kChaseCameraDistance = 4.2f;
+inline constexpr float kChaseCameraHeight = 2.2f;
+inline constexpr float kChaseCameraSpringRate = 7.0f;
+inline constexpr float kChaseCameraTargetLift = 0.70f;
+inline constexpr float kChaseCameraMinDistance = 2.5f;
+inline constexpr float kChaseCameraMaxDistance = 10.0f;
+
+// 4: Free-fly camera
 inline constexpr float kFreeFlyStartPosition[3] = {28.0f, 5.0f, 16.0f};
 inline constexpr float kFreeFlyStartYawDeg = -125.0f;
 inline constexpr float kFreeFlyStartPitchDeg = -17.0f;
-inline constexpr float kFreeFlySpeed = 10.0f;         // metres per second
-inline constexpr float kFreeFlyFastMultiplier = 3.0f; // with Shift held
+inline constexpr float kFreeFlySpeed = 10.0f;
+inline constexpr float kFreeFlyFastMultiplier = 3.0f;
 inline constexpr float kFreeFlyLookSensitivityDegPerPixel = 0.12f;
 inline constexpr float kFreeFlyMinPitchDeg = -85.0f;
 inline constexpr float kFreeFlyMaxPitchDeg = 85.0f;
-inline constexpr float kFreeFlyMinHeight = 0.3f;      // never below the floor
+inline constexpr float kFreeFlyMinHeight = 0.3f;
+
+// 5: Cinematic flythrough camera
+inline constexpr float kFlythroughSpeed = 0.22f;
+inline constexpr int   kFlythroughWaypointCount = 7;
+inline constexpr float kFlythroughWaypoints[kFlythroughWaypointCount][6] = {
+    // eye (x, y, z), target (x, y, z)
+    { 3.5f, 5.2f, 15.5f,   18.0f, 1.5f,  9.0f }, // 0: High entrance overview
+    {10.5f, 1.8f, 10.5f,   18.0f, 1.2f, 10.5f }, // 1: Low gliding along cross-aisle
+    {13.5f, 1.6f,  3.8f,   13.5f, 1.2f,  9.0f }, // 2: Flying down vertical rack aisle
+    {22.0f, 2.5f,  3.5f,   30.0f, 1.0f,  8.0f }, // 3: Banking into conveyor bay area
+    {31.5f, 2.6f, 11.5f,   24.0f, 1.2f, 10.0f }, // 4: Low pass over conveyor drops and pallets
+    {24.0f, 4.4f, 15.5f,   12.0f, 1.5f,  6.0f }, // 5: Rising over parking block and chargers
+    { 8.0f, 4.8f, 15.5f,   18.0f, 1.5f,  9.0f }, // 6: Loop back high over staging
+};
+
+// Selection highlight ring
+inline constexpr float kSelectionRingRadius = 0.75f;
+inline constexpr float kSelectionRingY = 0.025f;
+inline constexpr float kSelectionRingColor[4] = {1.0f, 0.85f, 0.15f, 0.90f};
 
 // ---------------------------------------------------------------------------
-// HUD / window title
+// Minimap & HUD (Phase 10)
 // ---------------------------------------------------------------------------
-inline constexpr double kFpsUpdateInterval = 0.25;  // seconds between title updates
+inline constexpr int   kMinimapWidth  = 320;
+inline constexpr int   kMinimapHeight = 160;
+inline constexpr int   kMinimapMargin = 16;
+
+inline constexpr float kMinimapBgColor[4]       = {0.07f, 0.09f, 0.12f, 0.88f};
+inline constexpr float kMinimapBorderColor[4]   = {0.35f, 0.45f, 0.55f, 0.90f};
+inline constexpr float kMinimapRackColor[4]     = {0.40f, 0.44f, 0.48f, 1.0f};
+inline constexpr float kMinimapAisleColor[4]    = {0.12f, 0.15f, 0.18f, 1.0f};
+inline constexpr float kMinimapBayColor[4]      = {0.16f, 0.68f, 0.38f, 1.0f};
+inline constexpr float kMinimapChargerColor[4]  = {0.90f, 0.78f, 0.20f, 1.0f};
+inline constexpr float kMinimapParkingColor[4]  = {0.25f, 0.35f, 0.45f, 1.0f};
+inline constexpr float kMinimapPathColor[4]     = {0.15f, 0.75f, 0.95f, 0.65f};
+
+// Robot minimap colors by state
+inline constexpr float kMinimapRobotIdle[4]     = {0.60f, 0.64f, 0.68f, 1.0f};
+inline constexpr float kMinimapRobotMove[4]     = {0.20f, 0.85f, 0.35f, 1.0f};
+inline constexpr float kMinimapRobotAction[4]   = {1.00f, 0.60f, 0.10f, 1.0f};
+inline constexpr float kMinimapRobotCarry[4]    = {0.10f, 0.80f, 0.95f, 1.0f};
+inline constexpr float kMinimapRobotWait[4]     = {0.95f, 0.20f, 0.20f, 1.0f};
+
+// HUD / window title
+inline constexpr double kFpsUpdateInterval = 0.25;
 
 }  // namespace cfg

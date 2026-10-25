@@ -14,6 +14,7 @@ public:
     void build(const Grid& grid, TextureManager& textures);
 
     void renderStatic() const;
+    void renderLightFixtures(const Grid& grid, bool ceilingLights, bool emergencyMode) const;
     void renderInventory(const Grid& grid, TextureManager& textures) const;
     void renderAnimated(TextureManager& textures, double timeSeconds) const;
     void renderDecals(const Grid& grid, TextureManager& textures) const;

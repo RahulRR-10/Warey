@@ -59,3 +59,22 @@ inline Vec3 normalize(const Vec3& v) {
 inline float lerpf(float a, float b, float t) {
     return a + (b - a) * t;
 }
+
+inline Vec3 lerp(const Vec3& a, const Vec3& b, float t) {
+    return Vec3{lerpf(a.x, b.x, t), lerpf(a.y, b.y, t), lerpf(a.z, b.z, t)};
+}
+
+inline float smoothStep(float t) {
+    t = clampf(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// Catmull-Rom spline interpolation between p1 and p2, given neighbors p0 and p3, for t in [0, 1].
+inline Vec3 catmullRom(const Vec3& p0, const Vec3& p1, const Vec3& p2, const Vec3& p3, float t) {
+    const float t2 = t * t;
+    const float t3 = t2 * t;
+    return (p1 * 2.0f +
+            (p2 - p0) * t +
+            (p0 * 2.0f - p1 * 5.0f + p2 * 4.0f - p3) * t2 +
+            (p1 * 3.0f - p0 - p2 * 3.0f + p3) * t3) * 0.5f;
+}

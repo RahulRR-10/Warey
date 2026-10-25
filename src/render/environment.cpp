@@ -10,6 +10,7 @@
 #include "config.h"
 #include "math_utils.h"
 #include "render/draw_utils.h"
+#include "render/lighting.h"
 
 namespace {
 
@@ -69,9 +70,6 @@ void drawFlatQuad(const Vec3& origin, const Vec3& uAxis, const Vec3& vAxis,
     glEnd();
 }
 
-// Draws a strip on the floor. u runs along the strip, v across it; the
-// perpendicular is chosen so cross(u, v) always points up (+Y). This lets the
-// same lane texture work for both X-aligned and Z-aligned aisles.
 void drawFloorStrip(TextureManager& textures, TextureId texture,
                     float x0, float z0, float x1, float z1,
                     float width, float metersPerRepeat, float y) {
@@ -90,6 +88,7 @@ void drawFloorStrip(TextureManager& textures, TextureId texture,
 }
 
 void drawFloor(TextureManager& textures) {
+    LightManager::applyFloorMaterial();
     textures.bind(TextureId::FloorConcrete);
     drawTexturedQuad(
         {cfg::kFloorOriginX, 0.0f, cfg::kFloorOriginZ},
@@ -102,6 +101,7 @@ void drawFloor(TextureManager& textures) {
 }
 
 void drawWalls(TextureManager& textures) {
+    LightManager::applyFloorMaterial();
     textures.bind(TextureId::WallCorrugated);
     const float x0 = cfg::kFloorOriginX;
     const float x1 = x0 + cfg::kFloorWidth;
@@ -109,9 +109,6 @@ void drawWalls(TextureManager& textures) {
     const float z1 = z0 + cfg::kFloorDepth;
     const float h = cfg::kWallHeight;
 
-    // Normals point into the warehouse. From an outside overview the near
-    // walls and ceiling are therefore culled, giving a cutaway view; inside the
-    // free-fly camera sees the textured surfaces normally.
     drawTexturedQuad({x0, 0.0f, z1}, {0.0f, 0.0f, -cfg::kFloorDepth}, {0.0f, h, 0.0f},
                      cfg::kWallMetersPerRepeat, cfg::kWallSubdivLength, cfg::kWallSubdivHeight);
     drawTexturedQuad({x1, 0.0f, z0}, {0.0f, 0.0f, cfg::kFloorDepth}, {0.0f, h, 0.0f},
@@ -124,6 +121,7 @@ void drawWalls(TextureManager& textures) {
 }
 
 void drawCeiling(TextureManager& textures) {
+    LightManager::applyFloorMaterial();
     textures.bind(TextureId::CeilingPanel);
     drawTexturedQuad(
         {cfg::kFloorOriginX, cfg::kCeilingHeight, cfg::kFloorOriginZ},
@@ -136,12 +134,10 @@ void drawCeiling(TextureManager& textures) {
 }
 
 void drawRacks(const Grid& grid, TextureManager& textures) {
+    LightManager::applySteelMaterial();
     textures.bind(TextureId::RackSteel);
     const float cell = grid.cellSize();
 
-    // Uprights live on rack-region boundary corners only. Testing the four
-    // cells around each grid corner avoids duplicated uprights at shared cell
-    // edges and leaves the interior of a rack block open.
     for (int gx = 0; gx <= grid.width(); ++gx) {
         for (int gz = 0; gz <= grid.height(); ++gz) {
             bool anyRack = false;
@@ -201,7 +197,7 @@ void drawRacks(const Grid& grid, TextureManager& textures) {
             }
         }
 
-        // Top perimeter rail, slightly below the upright tips.
+        // Top perimeter rail
         if (!grid.isRack(rack.x - 1, rack.z)) {
             drawTexturedBox(
                 {static_cast<float>(rack.x) * cell, cfg::kRackTopBeamY, cz},
@@ -232,6 +228,7 @@ void drawRacks(const Grid& grid, TextureManager& textures) {
 }
 
 void drawPallets(TextureManager& textures) {
+    LightManager::applyCardboardMaterial();
     textures.bind(TextureId::PalletWood);
     for (int i = 0; i < cfg::kPalletCount; ++i) {
         drawTexturedBox(
@@ -241,8 +238,6 @@ void drawPallets(TextureManager& textures) {
     }
     textures.unbind();
 
-    // One carton staged on the first pallet makes the delivery area read as a
-    // working bay rather than a set of empty platforms.
     textures.bind(TextureId::BoxCardboardA);
     drawTexturedBox(
         {cfg::kPalletPositions[0][0],
@@ -254,6 +249,7 @@ void drawPallets(TextureManager& textures) {
 }
 
 void drawChargers(const Grid& grid, TextureManager& textures) {
+    LightManager::applyGlossyPaintMaterial();
     textures.bind(TextureId::RackSteel);
     for (const Int2& charger : grid.chargerCells()) {
         const Vec3 center = grid.cellCenter(charger.x, charger.z);
@@ -282,6 +278,7 @@ void drawChargers(const Grid& grid, TextureManager& textures) {
 }
 
 void drawConveyorFrames(const Grid& grid, TextureManager& textures) {
+    LightManager::applySteelMaterial();
     textures.bind(TextureId::RackSteel);
     const float cell = grid.cellSize();
 
@@ -354,30 +351,6 @@ void drawBeltTops(const Grid& grid) {
     }
 }
 
-void drawLightFixtures(const Grid& grid) {
-    glDisable(GL_LIGHTING);
-    glDisable(GL_TEXTURE_2D);
-
-    const float cell = grid.cellSize();
-    const float z0 = 0.5f * cell;
-    const float z1 = (static_cast<float>(grid.height()) - 0.5f) * cell;
-
-    for (int x = 0; x < grid.width(); ++x) {
-        if (!columnIsAisleBesideRack(grid, x)) {
-            continue;
-        }
-        const float xc = (static_cast<float>(x) + 0.5f) * cell;
-        drawFlatQuad(
-            {xc - 0.5f * cfg::kLightStripWidth, cfg::kLightStripY, z0},
-            {cfg::kLightStripWidth, 0.0f, 0.0f},
-            {0.0f, 0.0f, z1 - z0},
-            cfg::kLightStripColor);
-    }
-
-    glEnable(GL_LIGHTING);
-    glColor3f(1.0f, 1.0f, 1.0f);
-}
-
 void drawDecals(const Grid& grid, TextureManager& textures) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -401,7 +374,6 @@ void drawDecals(const Grid& grid, TextureManager& textures) {
     }
     const bool hasBay = bayMaxX >= bayMinX && bayMaxZ >= bayMinZ;
 
-    // Grime first so lane paint and hazard borders stay crisp on top.
     textures.bind(TextureId::FloorGrime);
     for (int i = 0; i < cfg::kGrimePatchCount; ++i) {
         const float x = cfg::kGrimePatchPositions[i][0];
@@ -414,8 +386,6 @@ void drawDecals(const Grid& grid, TextureManager& textures) {
     }
     textures.unbind();
 
-    // A tinted, alpha-blended bay apron marks the delivery zone even where the
-    // conveyor frames hide the floor.
     if (hasBay) {
         const float bx0 = static_cast<float>(bayMinX) * cell + cfg::kBayDecalInset;
         const float bx1 = static_cast<float>(bayMaxX + 1) * cell - cfg::kBayDecalInset;
@@ -434,7 +404,6 @@ void drawDecals(const Grid& grid, TextureManager& textures) {
         glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     }
 
-    // Lane paint down every aisle that borders a rack block.
     for (int x = 0; x < grid.width(); ++x) {
         if (!columnIsAisleBesideRack(grid, x)) {
             continue;
@@ -454,7 +423,6 @@ void drawDecals(const Grid& grid, TextureManager& textures) {
                        cfg::kLaneWidth, cfg::kLaneMetersPerRepeat, decalY + cfg::kDecalLayerStep);
     }
 
-    // Charger hazard squares.
     for (const Int2& charger : grid.chargerCells()) {
         const Vec3 center = grid.cellCenter(charger.x, charger.z);
         const float s = cfg::kChargerHazardSize;
@@ -466,7 +434,6 @@ void drawDecals(const Grid& grid, TextureManager& textures) {
         textures.unbind();
     }
 
-    // Hazard border around the delivery bay.
     if (hasBay) {
         const float x0 = static_cast<float>(bayMinX) * cell;
         const float x1 = static_cast<float>(bayMaxX + 1) * cell;
@@ -503,7 +470,6 @@ void Environment::build(const Grid& grid, TextureManager& textures) {
     drawPallets(textures);
     drawChargers(grid, textures);
     drawConveyorFrames(grid, textures);
-    drawLightFixtures(grid);
     textures.unbind();
     glEnable(GL_LIGHTING);
     glDisable(GL_TEXTURE_2D);
@@ -525,6 +491,38 @@ void Environment::renderStatic() const {
     }
     glColor3f(1.0f, 1.0f, 1.0f);
     glCallList(staticList_);
+    LightManager::applyDefaultMaterial();
+    glColor3f(1.0f, 1.0f, 1.0f);
+}
+
+void Environment::renderLightFixtures(const Grid& grid, bool ceilingLights, bool emergencyMode) const {
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+
+    const float* col = cfg::kLightStripColor;
+    if (emergencyMode) {
+        col = cfg::kLightStripEmergencyColor;
+    } else if (!ceilingLights) {
+        col = cfg::kLightStripOffColor;
+    }
+
+    const float cell = grid.cellSize();
+    const float z0 = 0.5f * cell;
+    const float z1 = (static_cast<float>(grid.height()) - 0.5f) * cell;
+
+    for (int x = 0; x < grid.width(); ++x) {
+        if (!columnIsAisleBesideRack(grid, x)) {
+            continue;
+        }
+        const float xc = (static_cast<float>(x) + 0.5f) * cell;
+        drawFlatQuad(
+            {xc - 0.5f * cfg::kLightStripWidth, cfg::kLightStripY, z0},
+            {cfg::kLightStripWidth, 0.0f, 0.0f},
+            {0.0f, 0.0f, z1 - z0},
+            col);
+    }
+
+    glEnable(GL_LIGHTING);
     glColor3f(1.0f, 1.0f, 1.0f);
 }
 
@@ -537,10 +535,7 @@ void Environment::renderInventory(const Grid& grid, TextureManager& textures) co
 
     glColor3f(1.0f, 1.0f, 1.0f);
 
-    // A steel shelf plate under each occupied slot. Drawing only occupied
-    // plates keeps empty rack cells open so the levels below remain visible
-    // from the overview camera, while boxes no longer appear to float between
-    // the perimeter beams.
+    LightManager::applySteelMaterial();
     textures.bind(TextureId::RackSteel);
     for (const Int2& rack : grid.rackCells()) {
         const Vec3 center = grid.cellCenter(rack.x, rack.z);
@@ -560,6 +555,7 @@ void Environment::renderInventory(const Grid& grid, TextureManager& textures) co
     }
     textures.unbind();
 
+    LightManager::applyCardboardMaterial();
     for (int variant = 0; variant < 3; ++variant) {
         textures.bind(kVariants[variant]);
         for (const Int2& rack : grid.rackCells()) {
@@ -575,6 +571,7 @@ void Environment::renderInventory(const Grid& grid, TextureManager& textures) co
         }
         textures.unbind();
     }
+    LightManager::applyDefaultMaterial();
 }
 
 void Environment::renderAnimated(TextureManager& textures, double timeSeconds) const {

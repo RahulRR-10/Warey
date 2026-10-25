@@ -2,8 +2,7 @@
 // Top-level application state and orchestration.
 //
 // main.cpp owns the GLUT window and callbacks; this class owns the clock,
-// simulation state and rendering. Phase 7 runs a four-robot fleet fed by the
-// task queue and dispatcher.
+// simulation state and rendering.
 #pragma once
 
 #include <cstdint>
@@ -13,6 +12,8 @@
 #include "input.h"
 #include "render/camera.h"
 #include "render/environment.h"
+#include "render/hud.h"
+#include "render/lighting.h"
 #include "render/textures.h"
 #include "sim/fixed_timestep.h"
 #include "sim/grid.h"
@@ -94,6 +95,8 @@ private:
     SimState sim_;
     InputState input_;
     CameraController camera_;
+    LightManager lighting_;
+    Hud hud_;
     TextureManager textures_;
     Grid grid_;
     Environment environment_;

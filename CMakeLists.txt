@@ -44,6 +44,8 @@ add_executable(warehouse_twin
     src/render/camera.cpp
     src/render/draw_utils.cpp
     src/render/environment.cpp
+    src/render/hud.cpp
+    src/render/lighting.cpp
     src/render/robot_model.cpp
     src/render/textures.cpp
     src/sim/grid.cpp
@@ -169,7 +171,7 @@ if(WAREHOUSE_BUILD_TESTS)
         src/sim/robot.cpp
         src/sim/tasks.cpp
         src/sim/stats.cpp
-    src/sim/traffic.cpp
+        src/sim/traffic.cpp
     )
     target_include_directories(tasks_test PRIVATE src)
     set_target_properties(tasks_test PROPERTIES
@@ -191,7 +193,7 @@ if(WAREHOUSE_BUILD_TESTS)
         src/sim/robot.cpp
         src/sim/tasks.cpp
         src/sim/stats.cpp
-    src/sim/traffic.cpp
+        src/sim/traffic.cpp
     )
     target_include_directories(reservation_test PRIVATE src)
     set_target_properties(reservation_test PROPERTIES
@@ -204,5 +206,35 @@ if(WAREHOUSE_BUILD_TESTS)
     endif()
 
     add_test(NAME reservation COMMAND reservation_test)
+
+    add_executable(camera_test
+        tests/test_camera.cpp
+    )
+    target_include_directories(camera_test PRIVATE src)
+    set_target_properties(camera_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(MSVC)
+        target_compile_options(camera_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(camera_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME camera COMMAND camera_test)
+
+    add_executable(lighting_test
+        tests/test_lighting.cpp
+    )
+    target_include_directories(lighting_test PRIVATE src)
+    set_target_properties(lighting_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(MSVC)
+        target_compile_options(lighting_test PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(lighting_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME lighting COMMAND lighting_test)
 
 endif()

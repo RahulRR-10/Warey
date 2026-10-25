@@ -239,7 +239,7 @@ void App::onIdle() {
     // Camera movement is a view concern, not simulation state. It uses the
     // same clamped real delta so free-fly speed is frame-rate independent.
     const double cameraDt = std::max(0.0, std::min(frameDelta, cfg::kMaxFrameDelta));
-    camera_.update(input_, cameraDt);
+    camera_.update(input_, cameraDt, sim_.robots);
     input_.endFrame();
 
     glutPostRedisplay();
