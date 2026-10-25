@@ -57,6 +57,13 @@ public:
     // Number of proactive reroutes issued.
     int proactiveReroutes() const { return proactiveReroutes_; }
 
+    // Traffic heatmap visit tracking (Phase 13 / 15)
+    const std::vector<float>& heatmap() const { return heatmap_; }
+    float cellHeat(int x, int z, int gridWidth) const {
+        const std::size_t idx = static_cast<std::size_t>(z * gridWidth + x);
+        return idx < heatmap_.size() ? heatmap_[idx] : 0.0f;
+    }
+
 private:
     // Build a wait-for graph from current robot positions and reservations.
     std::vector<WaitEdge> buildWaitGraph(
@@ -84,6 +91,7 @@ private:
     int robotCount_ = 0;
     int deadlocksResolved_ = 0;
     int proactiveReroutes_ = 0;
+    std::vector<float> heatmap_;
 
     // Per-robot tracking for stuck detection.
     struct RobotTracker {

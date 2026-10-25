@@ -13,6 +13,7 @@
 #include "input.h"
 #include "picking.h"
 #include "render/camera.h"
+#include "render/effects.h"
 #include "render/environment.h"
 #include "render/hud.h"
 #include "render/lighting.h"
@@ -94,6 +95,10 @@ private:
     void setupMenus();
     void handleMouseClick(int x, int y);
     void toggleSelectedRobotBroken();
+    void toggleFog();
+    void toggleShadows();
+    void toggleHeatmap();
+    void logEvent(EventSeverity severity, const char* text);
 
     static double nowSeconds();
 
@@ -103,6 +108,7 @@ private:
     CameraController camera_;
     LightManager lighting_;
     Hud hud_;
+    EffectsManager effects_;
     AudioManager audio_;
     Picker picker_;
     PickResult hoveredSlot_{};

@@ -48,17 +48,36 @@ int computePriority(const Robot& robot) {
 }  // namespace
 
 void TrafficManager::reset(const Grid& grid, int robotCount) {
-    (void)grid;
     robotCount_ = robotCount;
     deadlocksResolved_ = 0;
     proactiveReroutes_ = 0;
     trackers_.assign(static_cast<std::size_t>(robotCount), RobotTracker{});
+    heatmap_.assign(static_cast<std::size_t>(grid.width() * grid.height()), 0.0f);
 }
 
 void TrafficManager::update(const Grid& grid,
                             std::vector<Robot>& robots,
                             ReservationManager& reservations,
                             float dt) {
+    if (dt > 0.0f) {
+        if (heatmap_.size() != static_cast<std::size_t>(grid.width() * grid.height())) {
+            heatmap_.assign(static_cast<std::size_t>(grid.width() * grid.height()), 0.0f);
+        }
+        const float decay = std::max(0.0f, 1.0f - 0.035f * dt);
+        for (float& h : heatmap_) {
+            h *= decay;
+        }
+        for (const Robot& robot : robots) {
+            if (robot.cell.x >= 0 && robot.cell.x < grid.width() &&
+                robot.cell.z >= 0 && robot.cell.z < grid.height()) {
+                const std::size_t idx = static_cast<std::size_t>(robot.cell.z * grid.width() + robot.cell.x);
+                if (idx < heatmap_.size()) {
+                    heatmap_[idx] += dt * 1.5f;
+                }
+            }
+        }
+    }
+
     for (auto& tracker : trackers_) {
         tracker.yieldThisTick = false;
     }

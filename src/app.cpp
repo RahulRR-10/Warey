@@ -167,6 +167,12 @@ void App::onInit() {
     audio_.init(cfg::kSoundDir);
     setupMenus();
 
+    // Phase 14: Initialize visual effects (procedural glow textures, dust motes)
+    effects_.initGL();
+
+    logEvent(EventSeverity::Info, "DIGITAL TWIN supervisor initialized");
+    logEvent(EventSeverity::Success, "Fleet online: 6 shuttle robots operational");
+
     glutSetWindowTitle(cfg::kWindowTitle);
 }
 
@@ -274,6 +280,9 @@ void App::updateSimulation(double dt) {
     stats_.update(sim_.timeSeconds, dt, sim_.robots);
     stats_.maybePrint(sim_.timeSeconds);
 
+    // Phase 14: Update dust motes, dynamic sparks and broken robot effects
+    effects_.update(static_cast<float>(dt), sim_.robots);
+
     if (taskQueue_.pendingCount() == 0) {
         for (Robot& robot : sim_.robots) {
             if (robot.state == RobotState::Idle && robot.taskId < 0 &&
@@ -345,6 +354,11 @@ void App::enqueueManualOrder() {
     if (taskId < 0) {
         std::printf("[orders] manual order rejected: no unreserved pickable slot\n");
         std::fflush(stdout);
+        logEvent(EventSeverity::Warning, "Manual order rejected: no available slot");
+    } else {
+        char msg[96];
+        std::snprintf(msg, sizeof(msg), "Order #%d dispatched for random rack slot", taskId);
+        logEvent(EventSeverity::Info, msg);
     }
 }
 
@@ -385,7 +399,10 @@ void App::handleRobotEvent(const RobotEvent& event) {
             break;
 
         case RobotEventType::Picked: {
-            audio_.playPick(grid_.slotCenter(event.rackCell.x, event.rackCell.z, event.rackLevel));
+            const Vec3 slotPos = grid_.slotCenter(event.rackCell.x, event.rackCell.z, event.rackLevel);
+            audio_.playPick(slotPos);
+            effects_.triggerPickSparks(slotPos);
+
             if (taskQueue_.findTask(event.taskId) != nullptr) {
                 taskQueue_.onPicked(event.taskId, grid_, sim_.timeSeconds);
             } else {
@@ -400,11 +417,19 @@ void App::handleRobotEvent(const RobotEvent& event) {
                         event.rackCell.x, event.rackCell.z, event.rackLevel,
                         event.robotId);
             std::fflush(stdout);
+
+            char evBuf[96];
+            std::snprintf(evBuf, sizeof(evBuf), "Robot #%d picked box at R(%d,%d,L%d)",
+                          event.robotId, event.rackCell.x, event.rackCell.z, event.rackLevel);
+            logEvent(EventSeverity::Warning, evBuf);
             break;
         }
 
         case RobotEventType::Dropped: {
-            audio_.playDrop(grid_.cellCenter(event.bayCell.x, event.bayCell.z));
+            const Vec3 bayPos = grid_.cellCenter(event.bayCell.x, event.bayCell.z);
+            audio_.playDrop(bayPos);
+            effects_.triggerDropDust(bayPos);
+
             sim_.bayDrops.push_back(BayDrop{event.bayCell, event.variant});
             while (sim_.bayDrops.size() >
                    static_cast<std::size_t>(cfg::kBayDropVisualLimit)) {
@@ -426,19 +451,32 @@ void App::handleRobotEvent(const RobotEvent& event) {
                         event.bayCell.x, event.bayCell.z, event.robotId, battery,
                         taskQueue_.doneCount());
             std::fflush(stdout);
+
+            char evBuf[96];
+            std::snprintf(evBuf, sizeof(evBuf), "Robot #%d delivered order #%d to Bay (%d,%d)",
+                          event.robotId, event.taskId, event.bayCell.x, event.bayCell.z);
+            logEvent(EventSeverity::Success, evBuf);
+
             parkIfIdle(robot);
             break;
         }
 
-        case RobotEventType::Failed:
+        case RobotEventType::Failed: {
             taskQueue_.onFailed(event.taskId, grid_, sim_.timeSeconds);
             std::printf("[task] #%d FAILED for robot #%d at cell (%d,%d)\n",
                         event.taskId, event.robotId,
                         robot != nullptr ? robot->cell.x : -1,
                         robot != nullptr ? robot->cell.z : -1);
             std::fflush(stdout);
+
+            char evBuf[96];
+            std::snprintf(evBuf, sizeof(evBuf), "Task #%d failed for Robot #%d",
+                          event.taskId, event.robotId);
+            logEvent(EventSeverity::Alert, evBuf);
+
             parkIfIdle(robot);
             break;
+        }
     }
 }
 
@@ -654,17 +692,30 @@ void App::onDisplay() {
     // Phase 9: Apply lighting relative to the camera view
     lighting_.apply(camera_.currentEye(), sim_.robots, lastFrameDelta_);
 
+    // Phase 14: Atmospheric fog
+    effects_.applyFog(lighting_.emergencyMode());
+
+    // Phase 14: Floor stencil receiver pass
+    effects_.renderFloorStencil();
+
     // Opaque static geometry, light fixtures, inventory boxes and animated belts
     environment_.renderStatic();
     environment_.renderLightFixtures(grid_, lighting_.ceilingLights(), lighting_.emergencyMode());
     environment_.renderInventory(grid_, textures_);
     renderDroppedBoxes();
 
+    // Phase 14: Planar stencil shadows for robots and carried boxes
+    effects_.renderPlanarShadows(cfg::kKeyLightPosition, sim_.robots);
+
     // Phase 12: Render glowing highlight on hovered rack slot
     picker_.renderHoverHighlight(grid_, hoveredSlot_, sim_.timeSeconds);
 
     environment_.renderAnimated(textures_, sim_.timeSeconds);
     environment_.renderDecals(grid_, textures_);
+
+    // Phase 13/15: Traffic heatmap floor overlay (key G)
+    effects_.renderTrafficHeatmap(grid_, traffic_);
+
     renderPathOverlay();
 
     // Phase 10: 3D floor selection ring under the selected robot
@@ -681,15 +732,23 @@ void App::onDisplay() {
     }
     renderDebugOverlay();
 
-    // Phase 10 & 12: Minimap inset, status HUD & help overlay
+    // Phase 14: Transparent effects pass (sweeping light cones, glow billboards, dust motes, dynamic sparks)
+    effects_.renderTransparentPass(sim_.robots, sim_.timeSeconds, lighting_.emergencyMode());
+
+    // Disable fog before screen-space 2D overlays
+    effects_.disableFog();
+
+    // Phase 10 & 13: Minimap inset, full Digital Twin Dashboard & help overlay
     if (hud_.minimapEnabled()) {
         hud_.renderMinimap(viewportWidth_, viewportHeight_, grid_, sim_.robots,
                            selectedIdx, sim_.timeSeconds);
     }
     if (hud_.hudEnabled()) {
-        hud_.renderStatusHUD(viewportWidth_, viewportHeight_, camera_.modeName(),
-                             selectedIdx, sim_.robots, lighting_.ceilingLights(),
-                             lighting_.emergencyMode());
+        hud_.renderDashboard(viewportWidth_, viewportHeight_, sim_.timeSeconds, fps_,
+                             camera_.modeName(), selectedIdx, sim_.robots, grid_,
+                             taskQueue_, stats_, lighting_.ceilingLights(),
+                             lighting_.emergencyMode(), taskQueue_.autoEnabled(),
+                             effects_.shadowsEnabled(), effects_.fogEnabled());
     }
     if (hud_.helpEnabled()) {
         hud_.renderHelpOverlay(viewportWidth_, viewportHeight_);
@@ -782,13 +841,28 @@ void App::onKeyboard(unsigned char key) {
         case 'e':
         case 'E':
             lighting_.toggleEmergencyMode();
+            logEvent(lighting_.emergencyMode() ? EventSeverity::Alert : EventSeverity::Success,
+                     lighting_.emergencyMode() ? "EMERGENCY ALARM ACTIVATED" : "Normal operations resumed");
             updateWindowTitle();
+            break;
+        case 'f':
+        case 'F':
+            toggleFog();
+            break;
+        case 'x':
+        case 'X':
+            toggleShadows();
+            break;
+        case 'g':
+        case 'G':
+            toggleHeatmap();
             break;
         case 'm':
         case 'M':
             hud_.toggleMinimap();
             std::printf("[hud] minimap %s\n", hud_.minimapEnabled() ? "ON" : "OFF");
             std::fflush(stdout);
+            logEvent(EventSeverity::Info, hud_.minimapEnabled() ? "Minimap schematic DISPLAYED" : "Minimap schematic HIDDEN");
             break;
         case 'd':
         case 'D':
@@ -808,6 +882,7 @@ void App::onKeyboard(unsigned char key) {
                         taskQueue_.autoEnabled() ? "ON" : "OFF",
                         taskQueue_.autoRate());
             std::fflush(stdout);
+            logEvent(EventSeverity::Info, taskQueue_.autoEnabled() ? "Auto order dispatcher ENABLED" : "Auto order dispatcher PAUSED");
             break;
         case 'b':
         case 'B':
@@ -819,6 +894,7 @@ void App::onKeyboard(unsigned char key) {
             audio_.playUIClick();
             std::printf("[hud] status HUD %s\n", hud_.hudEnabled() ? "ON" : "OFF");
             std::fflush(stdout);
+            logEvent(EventSeverity::Info, hud_.hudEnabled() ? "Digital twin HUD ENABLED" : "Digital twin HUD HIDDEN");
             break;
         case 'n':
         case 'N':
@@ -1038,6 +1114,9 @@ void App::setupMenus() {
     const int dispMenu = glutCreateMenu(menuCallback);
     glutAddMenuEntry("Toggle Minimap (M)", cfg::kMenuToggleMinimap);
     glutAddMenuEntry("Toggle Status HUD (H)", cfg::kMenuToggleHUD);
+    glutAddMenuEntry("Toggle Planar Shadows (X)", cfg::kMenuToggleShadows);
+    glutAddMenuEntry("Toggle Atmospheric Fog (F)", cfg::kMenuToggleFog);
+    glutAddMenuEntry("Toggle Traffic Heatmap (G)", cfg::kMenuToggleHeatmap);
     glutAddMenuEntry("Toggle Path Overlay (T)", cfg::kMenuTogglePath);
     glutAddMenuEntry("Toggle Debug Grid (D)", cfg::kMenuToggleDebug);
     glutAddMenuEntry("Toggle Ceiling Lights (L)", cfg::kMenuToggleLights);
@@ -1116,6 +1195,15 @@ void App::onMenu(int option) {
             hud_.toggleHUD();
             audio_.playUIClick();
             break;
+        case cfg::kMenuToggleShadows:
+            toggleShadows();
+            break;
+        case cfg::kMenuToggleFog:
+            toggleFog();
+            break;
+        case cfg::kMenuToggleHeatmap:
+            toggleHeatmap();
+            break;
         case cfg::kMenuTogglePath:
             togglePathOverlay();
             audio_.playUIClick();
@@ -1166,6 +1254,21 @@ void App::handleMouseClick(int x, int y) {
         return;
     }
 
+    // 1. Check if user clicked on a robot card in the bottom Fleet Bar
+    const int fleetBot = hud_.getClickedFleetBarRobot(x, y, viewportWidth_, viewportHeight_, static_cast<int>(sim_.robots.size()));
+    if (fleetBot >= 0) {
+        camera_.setSelectedRobotIndex(fleetBot, static_cast<int>(sim_.robots.size()));
+        audio_.playUIClick();
+        char msg[96];
+        std::snprintf(msg, sizeof(msg), "Selected Robot #%d via Fleet Bar", fleetBot + 1);
+        logEvent(EventSeverity::Info, msg);
+        std::printf("[fleet] clicked Fleet Bar tile -> selected robot #%d\n", fleetBot + 1);
+        std::fflush(stdout);
+        updateWindowTitle();
+        return;
+    }
+
+    // 2. 3D Picking pass for rack slots and robot models
     const PickResult picked = picker_.pickAt(x, y, viewportWidth_, viewportHeight_, grid_, sim_.robots);
     if (picked.type == PickTargetType::RackSlot) {
         const Slot& s = grid_.slot(picked.rackCell.x, picked.rackCell.z, picked.rackLevel);
@@ -1175,13 +1278,19 @@ void App::handleMouseClick(int x, int y) {
                 audio_.playUIClick();
                 std::printf("[pick] user clicked rack slot R(%d,%d,L%d) -> order #%d queued!\n",
                             picked.rackCell.x, picked.rackCell.z, picked.rackLevel, taskId);
+                char msg[96];
+                std::snprintf(msg, sizeof(msg), "Manual pick order #%d queued for R(%d,%d,L%d)",
+                              taskId, picked.rackCell.x, picked.rackCell.z, picked.rackLevel);
+                logEvent(EventSeverity::Info, msg);
             }
         } else if (s.reserved) {
             std::printf("[pick] rack slot R(%d,%d,L%d) is already reserved\n",
                         picked.rackCell.x, picked.rackCell.z, picked.rackLevel);
+            logEvent(EventSeverity::Warning, "Rack slot is already reserved");
         } else {
             std::printf("[pick] rack slot R(%d,%d,L%d) is empty (level %d)\n",
                         picked.rackCell.x, picked.rackCell.z, picked.rackLevel, picked.rackLevel);
+            logEvent(EventSeverity::Info, "Rack slot is empty");
         }
         std::fflush(stdout);
     } else if (picked.type == PickTargetType::Robot) {
@@ -1189,6 +1298,9 @@ void App::handleMouseClick(int x, int y) {
         audio_.playUIClick();
         std::printf("[pick] user clicked robot #%d -> selected!\n", picked.robotIndex + 1);
         std::fflush(stdout);
+        char msg[96];
+        std::snprintf(msg, sizeof(msg), "Selected Robot #%d via direct viewport click", picked.robotIndex + 1);
+        logEvent(EventSeverity::Info, msg);
         updateWindowTitle();
     }
 }
@@ -1199,6 +1311,7 @@ void App::toggleSelectedRobotBroken() {
         return;
     }
     Robot& robot = sim_.robots[idx];
+    char msg[96];
     if (robot.state != RobotState::Broken) {
         robot.state = RobotState::Broken;
         robot.speed = 0.0f;
@@ -1209,14 +1322,49 @@ void App::toggleSelectedRobotBroken() {
         }
         std::printf("[fleet] robot #%d BROKEN! Stopped at cell (%d,%d)\n",
                     robot.id, robot.cell.x, robot.cell.z);
+        std::snprintf(msg, sizeof(msg), "Robot #%d BROKEN by operator [B]", robot.id);
+        logEvent(EventSeverity::Alert, msg);
     } else {
         robot.state = RobotState::Idle;
         robot.replanCount = 0;
         robot.waitTimer = 0.0f;
         std::printf("[fleet] robot #%d REPAIRED! Resuming operations at (%d,%d)\n",
                     robot.id, robot.cell.x, robot.cell.z);
+        std::snprintf(msg, sizeof(msg), "Robot #%d REPAIRED and online [B]", robot.id);
+        logEvent(EventSeverity::Success, msg);
     }
     std::fflush(stdout);
     audio_.playUIClick();
     updateWindowTitle();
+}
+
+void App::toggleFog() {
+    effects_.toggleFog();
+    audio_.playUIClick();
+    const bool on = effects_.fogEnabled();
+    std::printf("[effects] atmospheric fog %s\n", on ? "ON" : "OFF");
+    std::fflush(stdout);
+    logEvent(EventSeverity::Info, on ? "Atmospheric fog ENABLED [F]" : "Atmospheric fog DISABLED [F]");
+}
+
+void App::toggleShadows() {
+    effects_.toggleShadows();
+    audio_.playUIClick();
+    const bool on = effects_.shadowsEnabled();
+    std::printf("[effects] planar stencil shadows %s\n", on ? "ON" : "OFF");
+    std::fflush(stdout);
+    logEvent(EventSeverity::Info, on ? "Planar stencil shadows ENABLED [X]" : "Planar stencil shadows DISABLED [X]");
+}
+
+void App::toggleHeatmap() {
+    effects_.toggleHeatmap();
+    audio_.playUIClick();
+    const bool on = effects_.heatmapEnabled();
+    std::printf("[effects] traffic heatmap %s\n", on ? "ON" : "OFF");
+    std::fflush(stdout);
+    logEvent(EventSeverity::Info, on ? "Traffic heatmap overlay ENABLED [G]" : "Traffic heatmap overlay DISABLED [G]");
+}
+
+void App::logEvent(EventSeverity severity, const char* text) {
+    hud_.addEvent(sim_.timeSeconds, severity, text);
 }

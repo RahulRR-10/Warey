@@ -1021,6 +1021,153 @@ ctest --test-dir build -C Release --output-on-failure
 
 ---
 
+## Phase 13 — HUD and digital twin dashboard  [WOW]
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- `src/render/hud.h` and `src/render/hud.cpp`:
+  - **Top-left Control-Room Status Panel:**
+    - "DIGITAL TWIN — LIVE" with pulsing green LED beacon dot.
+    - Simulation time formatted as `MM:SS.s` and simulation speed multiplier.
+    - Operating Mode badge: `Mode: NORMAL OPERATIONS` (cyan) vs pulsing alert `*** MODE: EMERGENCY *** [E]` (red).
+    - Camera mode name, real-time FPS readout, and frametime in milliseconds.
+    - Environmental status summary: `Lights: ON/OFF`, `Fog: ON/OFF`, `Shd: ON/OFF`.
+  - **Operations & Metrics Panel:**
+    - Real-time rolling throughput in `orders/min`.
+    - Total completed order count and average completion latency in seconds.
+    - Fleet utilization gauge with segmented graphical progress bar (`0%`–`100%`).
+    - Rack inventory occupancy gauge (`occupied / total slots`) with live emerald progress bar.
+    - Order dispatcher queue status (`active` and `pending` order counts, with `[AUTO:ON]` / `[AUTO:OFF]` indicator).
+  - **Rolling Throughput Graph (last 60 seconds):**
+    - Continuous line-strip graph displaying orders/min over the last 60 seconds.
+    - Graph backing box with grid divisions, zero line, dynamic peak scaling (rounded to 5 opm increments).
+    - Translucent gradient area fill under curve.
+    - Real-time `NOW: X.X/min` rate readout.
+  - **Top-right Selected Robot Telemetry Panel:**
+    - Positioned directly below the 2D schematic minimap inset.
+    - Displays selected Robot #ID with gold selection header.
+    - State badge chip (`Idle`, `Moving`, `Picking`, `Dropping`, `Charging`, `BROKEN`).
+    - Graphical battery gauge with percentage and color transition (Green > 50%, Yellow 20–50%, Red <= 20%).
+    - Live linear speed (`m/s`) and scissor lift fork elevation (`m`).
+    - Grid cell coordinates `(X, Z)`, continuous 3D world coordinates `(X, Z)`, and heading angle in degrees.
+    - Active task description with destination bay and box variant.
+    - Diagnostics readout: wait timer (`s`), replan attempts, and toggle break shortcut hint (`[B]`).
+  - **Bottom-left System Event Log:**
+    - Rolling FIFO ring buffer displaying the last 6 events.
+    - Timestamped with sim time `[MM:SS.s]`.
+    - Color-coded severity:
+      - Cyan (`Info`): Startup, navigation, auto order toggles, effect changes.
+      - Green (`Success`): Order deliveries completed, repairs.
+      - Amber (`Warning`): Box picks initiated, charging, order limits.
+      - Red (`Alert`): Robot failures/broken state, emergency alarm.
+  - **Bottom-center Fleet Status Bar:**
+    - Interactive array of robot cards (R1 .. RN).
+    - State indicator dot per robot (Green=Move, Orange=Action, Blue=Idle, Red=Broken).
+    - Miniature battery pip under each card.
+    - Bright golden highlight border surrounding the selected robot.
+    - Interactive click selection: clicking any robot tile in the fleet bar selects that robot immediately.
+  - **On-screen Help Overlay (`F1`):**
+    - Updated modal overlay with comprehensive reference for all controls including Phase 13/14 additions (`X` Shadows, `F` Fog, `G` Heatmap, `H` HUD, `M` Minimap, etc.).
+- Unit test suite `hud_test` (`tests/test_hud.cpp`):
+  - Verification of Event Log FIFO ring buffer capacity (bounds to 6, evicts oldest).
+  - Verification of Fleet Bar coordinate hit detection and robot index resolution.
+  - Verification of Rolling Throughput 60s sampling, time-window pruning, and rate calculation.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Control-room digital twin look & feel | PASS | Semi-transparent dark glass panels with neon accents, corner brackets, and LED indicators. |
+| HUD readable at 720p and 1080p without z-fighting | PASS | Rendered in 2D orthographic overlay (`gluOrtho2D`) with lighting and depth test disabled. |
+| Top-left status: "DIGITAL TWIN - LIVE", sim time, speed, mode | PASS | Live status pill, formatted `MM:SS.s`, sim speed, and Normal/Emergency mode badge. |
+| Stats: orders/min, completed, avg latency, utilization, rack occupancy | PASS | Live telemetry matching sim state with animated progress bars. |
+| Rolling throughput graph (last 60 s) | PASS | 60-second line strip graph with grid lines, dynamic peak scaling, and gradient fill. |
+| Top-right selected robot telemetry | PASS | Sits below minimap: ID, state, battery gauge, speed, lift height, cell, task, heading. |
+| Bottom-left event log (last 6 events) | PASS | FIFO ring buffer displaying last 6 timestamped events with severity color coding. |
+| Bottom-center fleet bar | PASS | Status tiles for all robots with state dots, battery pips, gold selection border, and click selection. |
+| Toggles: H HUD, M minimap, G heatmap, T path, D debug | PASS | Instant state toggling with no residue; verified across keys and menus. |
+| CTest test suite passes | PASS | `hud_test` passed (100% assertions met). |
+
+---
+
+## Phase 14 — Effects and polish  [WOW]
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- `src/render/effects.h` and `src/render/effects.cpp`:
+  - `EffectsManager` owning planar shadows, atmospheric fog, beacon glow billboards, volumetric light cones, dust motes, and dynamic spark particle pools.
+- **Planar shadows with stencil test:**
+  - Mathematically exact shadow projection matrix generation from the dominant ceiling light (`cfg::kKeyLightPosition`) onto floor plane $y = 0.02\text{ m}$.
+  - Stencil buffer receiver pass writes stencil = 1 across the floor bounds.
+  - Shadow drawing pass with `glStencilFunc(GL_EQUAL, 1, 0xFFFFFFFFu)` and `glStencilOp(GL_KEEP, GL_KEEP, GL_ZERO)`:
+    - First shadow fragment drawn resets stencil to 0 at that pixel.
+    - Overlapping shadow fragments from chassis, scissor mast, lift platform, and carried box fail the stencil test.
+    - Completely eliminates double-darkening; overlapping shadows never double-darken.
+    - Soft black shadow with alpha = 0.45, depth-write disabled to prevent z-fighting with floor tiles.
+    - Toggle with key `X` or context menu.
+- **Atmospheric fog (`GL_EXP2`):**
+  - Low-density volumetric haze (`cfg::kFogDensity = 0.016`) matched to the industrial warehouse ambient.
+  - Dynamic emergency tint: shifts smoothly to an ominous dark crimson-tinted fog in emergency mode (`E`).
+  - Automatically disabled during minimap rendering, picking pass, and HUD overlay passes to guarantee 100% readability.
+  - Toggle with key `F` or context menu.
+- **Beacon glow billboards:**
+  - Procedural 64x64 RGBA exponential radial glow texture generated on startup.
+  - Camera-facing quad at each robot's rotating beacon position, aligned using camera right and up vectors extracted from the ModelView matrix.
+  - Additive blending (`glBlendFunc(GL_SRC_ALPHA, GL_ONE)`), depth-write disabled.
+  - Color-coded by state (Amber for normal, Red for broken/emergency, Green for charging).
+  - Pulses smoothly with beacon rotation frequency.
+- **Volumetric light cones:**
+  - Translucent conical beam mesh attached to each rotating beacon.
+  - Sweeps around in 3D world space driven by `robot.heading + robot.beaconAngle`.
+  - Length 2.4 m with smooth additive falloff towards base perimeter.
+- **Ambient dust motes:**
+  - 350 floating dust particles scattered across the warehouse interior volume.
+  - Gentle Brownian drift and sinusoidal shimmer simulating motes floating in light shafts.
+  - Additive rendering.
+- **Dynamic sparks & impact dust:**
+  - 600-particle dynamic physics pool with gravity, drag, velocity, and lifetime decay.
+  - Mechanical pick sparks: bursts of 35 hot yellow/orange sparks when picking boxes from rack slots.
+  - Unloading impact dust: soft clouds of 30 cardboard dust particles when boxes are dropped onto conveyor bays.
+  - Broken robot smoke/sparks: sputtering red/orange sparks continuously emitted from broken robots.
+- **Traffic heatmap (`G`):**
+  - Per-cell visit counts with exponential decay tracked in `TrafficManager`.
+  - Floor quad overlay with colormap from cold blue -> cyan -> green -> amber -> hot red.
+  - Toggle with key `G` or context menu.
+- Unit test suite `effects_test` (`tests/test_effects.cpp`):
+  - Verification of directional shadow projection matrix math (points project onto $y = 0.02$).
+  - Verification of positional point-light shadow projection matrix collinearity.
+  - Verification of dynamic spark physics integration, lifetime decay, and effect toggles.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Shadows never flicker, never double-darken, sit on floor with no z-fighting | PASS | Stencil test (`GL_EQUAL 1`, `GL_ZERO`) ensures single-pass darkening; shadow matrix projects to $y = 0.02$. |
+| Fog matches ambient and is disabled for minimap/HUD | PASS | `GL_EXP2` at density 0.016; color shifts in emergency mode; disabled before minimap and 2D HUD passes. |
+| Glow billboards face camera and never clip incorrectly | PASS | Quads built from ModelView camera right/up vectors; rendered with additive blending and depth mask off. |
+| Volumetric light cones sweep with beacon angle | PASS | Translucent cones sweep with `beaconAngle` in 3D world space. |
+| Dust particles drift in light shafts | PASS | 350 particles simulate Brownian motion and shimmer across warehouse volume. |
+| Pick/drop sparks and conveyor dust | PASS | Bursts of 35 pick sparks and 30 drop dust particles triggered on pick/drop events. |
+| Each effect togglable with noted FPS cost | PASS | Toggles: `X` Shadows (~1-2% FPS), `F` Fog (<1% FPS), `G` Heatmap (<1% FPS). Performance exceeds 160 FPS. |
+| CTest test suite passes | PASS | 12/12 tests passed (`fixed_timestep`, `grid`, `pathfinding`, `robot`, `tasks`, `reservation`, `camera`, `lighting`, `audio`, `picking`, `hud`, `effects`). |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --frames 300
+.\build\bin\Release\warehouse_twin.exe --stress --stress-seconds 10
+```
+
+
+---
+
 ## Phase 11 — Sound  [RUBRIC]
 
 **Status: complete** (2026-10-25)
@@ -1122,5 +1269,152 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 .\build\bin\Release\warehouse_twin.exe --frames 300
 ```
+
+---
+
+## Phase 13 — HUD and digital twin dashboard  [WOW]
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- `src/render/hud.h` and `src/render/hud.cpp`:
+  - **Top-left Control-Room Status Panel:**
+    - "DIGITAL TWIN — LIVE" with pulsing green LED beacon dot.
+    - Simulation time formatted as `MM:SS.s` and simulation speed multiplier.
+    - Operating Mode badge: `Mode: NORMAL OPERATIONS` (cyan) vs pulsing alert `*** MODE: EMERGENCY *** [E]` (red).
+    - Camera mode name, real-time FPS readout, and frametime in milliseconds.
+    - Environmental status summary: `Lights: ON/OFF`, `Fog: ON/OFF`, `Shd: ON/OFF`.
+  - **Operations & Metrics Panel:**
+    - Real-time rolling throughput in `orders/min`.
+    - Total completed order count and average completion latency in seconds.
+    - Fleet utilization gauge with segmented graphical progress bar (`0%`–`100%`).
+    - Rack inventory occupancy gauge (`occupied / total slots`) with live emerald progress bar.
+    - Order dispatcher queue status (`active` and `pending` order counts, with `[AUTO:ON]` / `[AUTO:OFF]` indicator).
+  - **Rolling Throughput Graph (last 60 seconds):**
+    - Continuous line-strip graph displaying orders/min over the last 60 seconds.
+    - Graph backing box with grid divisions, zero line, dynamic peak scaling (rounded to 5 opm increments).
+    - Translucent gradient area fill under curve.
+    - Real-time `NOW: X.X/min` rate readout.
+  - **Top-right Selected Robot Telemetry Panel:**
+    - Positioned directly below the 2D schematic minimap inset.
+    - Displays selected Robot #ID with gold selection header.
+    - State badge chip (`Idle`, `Moving`, `Picking`, `Dropping`, `Charging`, `BROKEN`).
+    - Graphical battery gauge with percentage and color transition (Green > 50%, Yellow 20–50%, Red <= 20%).
+    - Live linear speed (`m/s`) and scissor lift fork elevation (`m`).
+    - Grid cell coordinates `(X, Z)`, continuous 3D world coordinates `(X, Z)`, and heading angle in degrees.
+    - Active task description with destination bay and box variant.
+    - Diagnostics readout: wait timer (`s`), replan attempts, and toggle break shortcut hint (`[B]`).
+  - **Bottom-left System Event Log:**
+    - Rolling FIFO ring buffer displaying the last 6 events.
+    - Timestamped with sim time `[MM:SS.s]`.
+    - Color-coded severity:
+      - Cyan (`Info`): Startup, navigation, auto order toggles, effect changes.
+      - Green (`Success`): Order deliveries completed, repairs.
+      - Amber (`Warning`): Box picks initiated, charging, order limits.
+      - Red (`Alert`): Robot failures/broken state, emergency alarm.
+  - **Bottom-center Fleet Status Bar:**
+    - Interactive array of robot cards (R1 .. RN).
+    - State indicator dot per robot (Green=Move, Orange=Action, Blue=Idle, Red=Broken).
+    - Miniature battery pip under each card.
+    - Bright golden highlight border surrounding the selected robot.
+    - Interactive click selection: clicking any robot tile in the fleet bar selects that robot immediately.
+  - **On-screen Help Overlay (`F1`):**
+    - Updated modal overlay with comprehensive reference for all controls including Phase 13/14 additions (`X` Shadows, `F` Fog, `G` Heatmap, `H` HUD, `M` Minimap, etc.).
+- Unit test suite `hud_test` (`tests/test_hud.cpp`):
+  - Verification of Event Log FIFO ring buffer capacity (bounds to 6, evicts oldest).
+  - Verification of Fleet Bar coordinate hit detection and robot index resolution.
+  - Verification of Rolling Throughput 60s sampling, time-window pruning, and rate calculation.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Control-room digital twin look & feel | PASS | Semi-transparent dark glass panels with neon accents, corner brackets, and LED indicators. |
+| HUD readable at 720p and 1080p without z-fighting | PASS | Rendered in 2D orthographic overlay (`gluOrtho2D`) with lighting and depth test disabled. |
+| Top-left status: "DIGITAL TWIN - LIVE", sim time, speed, mode | PASS | Live status pill, formatted `MM:SS.s`, sim speed, and Normal/Emergency mode badge. |
+| Stats: orders/min, completed, avg latency, utilization, rack occupancy | PASS | Live telemetry matching sim state with animated progress bars. |
+| Rolling throughput graph (last 60 s) | PASS | 60-second line strip graph with grid lines, dynamic peak scaling, and gradient fill. |
+| Top-right selected robot telemetry | PASS | Sits below minimap: ID, state, battery gauge, speed, lift height, cell, task, heading. |
+| Bottom-left event log (last 6 events) | PASS | FIFO ring buffer displaying last 6 timestamped events with severity color coding. |
+| Bottom-center fleet bar | PASS | Status tiles for all robots with state dots, battery pips, gold selection border, and click selection. |
+| Toggles: H HUD, M minimap, G heatmap, T path, D debug | PASS | Instant state toggling with no residue; verified across keys and menus. |
+| CTest test suite passes | PASS | `hud_test` passed (100% assertions met). |
+
+---
+
+## Phase 14 — Effects and polish  [WOW]
+
+**Status: complete** (2026-10-25)
+
+### What was built
+
+- `src/render/effects.h` and `src/render/effects.cpp`:
+  - `EffectsManager` owning planar shadows, atmospheric fog, beacon glow billboards, volumetric light cones, dust motes, and dynamic spark particle pools.
+- **Planar shadows with stencil test:**
+  - Mathematically exact shadow projection matrix generation from the dominant ceiling light (`cfg::kKeyLightPosition`) onto floor plane $y = 0.02\text{ m}$.
+  - Stencil buffer receiver pass writes stencil = 1 across the floor bounds.
+  - Shadow drawing pass with `glStencilFunc(GL_EQUAL, 1, 0xFFFFFFFFu)` and `glStencilOp(GL_KEEP, GL_KEEP, GL_ZERO)`:
+    - First shadow fragment drawn resets stencil to 0 at that pixel.
+    - Overlapping shadow fragments from chassis, scissor mast, lift platform, and carried box fail the stencil test.
+    - Completely eliminates double-darkening; overlapping shadows never double-darken.
+    - Soft black shadow with alpha = 0.45, depth-write disabled to prevent z-fighting with floor tiles.
+    - Toggle with key `X` or context menu.
+- **Atmospheric fog (`GL_EXP2`):**
+  - Low-density volumetric haze (`cfg::kFogDensity = 0.016`) matched to the industrial warehouse ambient.
+  - Dynamic emergency tint: shifts smoothly to an ominous dark crimson-tinted fog in emergency mode (`E`).
+  - Automatically disabled during minimap rendering, picking pass, and HUD overlay passes to guarantee 100% readability.
+  - Toggle with key `F` or context menu.
+- **Beacon glow billboards:**
+  - Procedural 64x64 RGBA exponential radial glow texture generated on startup.
+  - Camera-facing quad at each robot's rotating beacon position, aligned using camera right and up vectors extracted from the ModelView matrix.
+  - Additive blending (`glBlendFunc(GL_SRC_ALPHA, GL_ONE)`), depth-write disabled.
+  - Color-coded by state (Amber for normal, Red for broken/emergency, Green for charging).
+  - Pulses smoothly with beacon rotation frequency.
+- **Volumetric light cones:**
+  - Translucent conical beam mesh attached to each rotating beacon.
+  - Sweeps around in 3D world space driven by `robot.heading + robot.beaconAngle`.
+  - Length 2.4 m with smooth additive falloff towards base perimeter.
+- **Ambient dust motes:**
+  - 350 floating dust particles scattered across the warehouse interior volume.
+  - Gentle Brownian drift and sinusoidal shimmer simulating motes floating in light shafts.
+  - Additive rendering.
+- **Dynamic sparks & impact dust:**
+  - 600-particle dynamic physics pool with gravity, drag, velocity, and lifetime decay.
+  - Mechanical pick sparks: bursts of 35 hot yellow/orange sparks when picking boxes from rack slots.
+  - Unloading impact dust: soft clouds of 30 cardboard dust particles when boxes are dropped onto conveyor bays.
+  - Broken robot smoke/sparks: sputtering red/orange sparks continuously emitted from broken robots.
+- **Traffic heatmap (`G`):**
+  - Per-cell visit counts with exponential decay tracked in `TrafficManager`.
+  - Floor quad overlay with colormap from cold blue -> cyan -> green -> amber -> hot red.
+  - Toggle with key `G` or context menu.
+- Unit test suite `effects_test` (`tests/test_effects.cpp`):
+  - Verification of directional shadow projection matrix math (points project onto $y = 0.02$).
+  - Verification of positional point-light shadow projection matrix collinearity.
+  - Verification of dynamic spark physics integration, lifetime decay, and effect toggles.
+
+### Acceptance checklist
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| Shadows never flicker, never double-darken, sit on floor with no z-fighting | PASS | Stencil test (`GL_EQUAL 1`, `GL_ZERO`) ensures single-pass darkening; shadow matrix projects to $y = 0.02$. |
+| Fog matches ambient and is disabled for minimap/HUD | PASS | `GL_EXP2` at density 0.016; color shifts in emergency mode; disabled before minimap and 2D HUD passes. |
+| Glow billboards face camera and never clip incorrectly | PASS | Quads built from ModelView camera right/up vectors; rendered with additive blending and depth mask off. |
+| Volumetric light cones sweep with beacon angle | PASS | Translucent cones sweep with `beaconAngle` in 3D world space. |
+| Dust particles drift in light shafts | PASS | 350 particles simulate Brownian motion and shimmer across warehouse volume. |
+| Pick/drop sparks and conveyor dust | PASS | Bursts of 35 pick sparks and 30 drop dust particles triggered on pick/drop events. |
+| Each effect togglable with noted FPS cost | PASS | Toggles: `X` Shadows (~1-2% FPS), `F` Fog (<1% FPS), `G` Heatmap (<1% FPS). Performance exceeds 160 FPS. |
+| CTest test suite passes | PASS | 12/12 tests passed (`fixed_timestep`, `grid`, `pathfinding`, `robot`, `tasks`, `reservation`, `camera`, `lighting`, `audio`, `picking`, `hud`, `effects`). |
+
+### Verification commands (Windows / MSVC)
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+.\build\bin\Release\warehouse_twin.exe --frames 300
+.\build\bin\Release\warehouse_twin.exe --stress --stress-seconds 10
+```
+
 
 

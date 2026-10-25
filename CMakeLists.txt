@@ -45,6 +45,7 @@ add_executable(warehouse_twin
     src/picking.cpp
     src/render/camera.cpp
     src/render/draw_utils.cpp
+    src/render/effects.cpp
     src/render/environment.cpp
     src/render/hud.cpp
     src/render/lighting.cpp
@@ -304,5 +305,69 @@ if(WAREHOUSE_BUILD_TESTS)
     endif()
 
     add_test(NAME picking COMMAND picking_test)
+
+    add_executable(hud_test
+        tests/test_hud.cpp
+        src/render/hud.cpp
+        src/sim/grid.cpp
+        src/sim/pathfinding.cpp
+        src/sim/reservation.cpp
+        src/sim/robot.cpp
+        src/sim/tasks.cpp
+        src/sim/stats.cpp
+        src/sim/traffic.cpp
+    )
+    target_include_directories(hud_test PRIVATE src)
+    target_include_directories(hud_test SYSTEM PRIVATE third_party/freeglut/include)
+    target_link_libraries(hud_test PRIVATE
+        freeglut_static
+        OpenGL::GL
+        OpenGL::GLU
+    )
+    set_target_properties(hud_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(WIN32)
+        target_compile_definitions(hud_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    endif()
+    if(MSVC)
+        target_compile_options(hud_test PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(hud_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_compile_options(hud_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME hud COMMAND hud_test)
+
+    add_executable(effects_test
+        tests/test_effects.cpp
+        src/render/effects.cpp
+        src/sim/grid.cpp
+        src/sim/pathfinding.cpp
+        src/sim/reservation.cpp
+        src/sim/robot.cpp
+        src/sim/traffic.cpp
+    )
+    target_include_directories(effects_test PRIVATE src)
+    target_include_directories(effects_test SYSTEM PRIVATE third_party/freeglut/include)
+    target_link_libraries(effects_test PRIVATE
+        freeglut_static
+        OpenGL::GL
+        OpenGL::GLU
+    )
+    set_target_properties(effects_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(WIN32)
+        target_compile_definitions(effects_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    endif()
+    if(MSVC)
+        target_compile_options(effects_test PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(effects_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_compile_options(effects_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME effects COMMAND effects_test)
 
 endif()

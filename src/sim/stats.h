@@ -8,6 +8,11 @@
 #include "sim/robot.h"
 #include "sim/tasks.h"
 
+struct ThroughputSample {
+    float time = 0.0f;
+    float ordersPerMin = 0.0f;
+};
+
 class Stats {
 public:
     void reset(double now);
@@ -18,14 +23,16 @@ public:
     // Called once per completed task. `task.completedAt` must already be set.
     void recordCompletion(const Task& task);
 
-    // Prints at most once per cfg::kStatsPrintIntervalSeconds. The HUD replaces
-    // this console output in a later phase.
+    // Prints at most once per cfg::kStatsPrintIntervalSeconds.
     void maybePrint(double now);
 
     int completed() const { return completed_; }
     double averageCompletionSeconds() const;
     double ordersPerMinute(double now) const;
     double utilization() const;
+    double simDuration(double now) const { return now >= startTime_ ? now - startTime_ : 0.0; }
+
+    const std::vector<ThroughputSample>& throughputSamples() const { return throughputSamples_; }
 
 private:
     int completed_ = 0;
@@ -37,4 +44,7 @@ private:
 
     double startTime_ = 0.0;
     double lastPrintTime_ = 0.0;
+    double lastSampleTime_ = 0.0;
+
+    std::vector<ThroughputSample> throughputSamples_;
 };

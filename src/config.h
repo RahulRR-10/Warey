@@ -554,7 +554,43 @@ enum MenuAction : int {
     kMenuAudioVolDown,
     kMenuToggleHelp,
     kMenuToggleFullscreen,
+    kMenuToggleFog,
+    kMenuToggleShadows,
+    kMenuToggleHeatmap,
     kMenuExit
 };
+
+// ---------------------------------------------------------------------------
+// Digital Twin HUD & Dashboard (Phase 13)
+// ---------------------------------------------------------------------------
+inline constexpr int   kHudEventLogCapacity = 6;
+inline constexpr float kHudGraphWindowSeconds = 60.0f;
+inline constexpr float kHudPanelBg[4]      = {0.05f, 0.07f, 0.11f, 0.86f};
+inline constexpr float kHudPanelBorder[4]  = {0.22f, 0.36f, 0.52f, 0.90f};
+inline constexpr float kHudTextNormal[4]   = {0.90f, 0.93f, 0.96f, 1.0f};
+inline constexpr float kHudTextMuted[4]    = {0.60f, 0.68f, 0.76f, 0.85f};
+inline constexpr float kHudLiveEmerald[4]  = {0.15f, 0.95f, 0.45f, 1.0f};
+inline constexpr float kHudAlertRed[4]     = {1.00f, 0.25f, 0.25f, 1.0f};
+inline constexpr float kHudAccentGold[4]   = {1.00f, 0.82f, 0.20f, 1.0f};
+inline constexpr float kHudAccentCyan[4]   = {0.20f, 0.85f, 1.00f, 1.0f};
+
+// ---------------------------------------------------------------------------
+// Effects & Visual Polish (Phase 14)
+// ---------------------------------------------------------------------------
+inline constexpr float kShadowFloorY = 0.02f;
+inline constexpr float kShadowAlpha  = 0.45f;
+inline constexpr float kShadowColor[4] = {0.0f, 0.0f, 0.0f, kShadowAlpha};
+
+inline constexpr float kFogDensity = 0.016f;
+inline constexpr float kFogColorNormal[4]    = {0.07f, 0.09f, 0.12f, 1.0f};
+inline constexpr float kFogColorEmergency[4] = {0.24f, 0.06f, 0.06f, 1.0f};
+
+inline constexpr float kBeaconGlowRadius = 0.45f;
+inline constexpr float kLightConeLength = 2.4f;
+inline constexpr float kLightConeBaseRadius = 0.55f;
+inline constexpr float kLightConeAlpha = 0.22f;
+
+inline constexpr int   kAmbientDustCount = 350;
+inline constexpr int   kMaxDynamicSparks = 600;
 
 }  // namespace cfg

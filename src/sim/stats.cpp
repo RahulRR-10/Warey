@@ -11,16 +11,33 @@ void Stats::reset(double now) {
     completed_ = 0;
     totalCompletionSeconds_ = 0.0;
     completionTimes_.clear();
+    throughputSamples_.clear();
     busyRobotSeconds_ = 0.0;
     totalRobotSeconds_ = 0.0;
     startTime_ = now;
     lastPrintTime_ = now;
+    lastSampleTime_ = now;
 }
 
 void Stats::update(double now, double dt, const std::vector<Robot>& robots) {
     const double cutoff = now - cfg::kStatsWindowSeconds;
     while (!completionTimes_.empty() && completionTimes_.front() < cutoff) {
         completionTimes_.pop_front();
+    }
+
+    // Sample throughput at regular 1s intervals for the rolling HUD graph
+    if (now - lastSampleTime_ >= 1.0 || throughputSamples_.empty()) {
+        lastSampleTime_ = now;
+        ThroughputSample sample;
+        sample.time = static_cast<float>(now);
+        sample.ordersPerMin = static_cast<float>(ordersPerMinute(now));
+        throughputSamples_.push_back(sample);
+
+        // Keep last 60 seconds
+        const float sampleCutoff = static_cast<float>(now - cfg::kHudGraphWindowSeconds);
+        while (throughputSamples_.size() > 1 && throughputSamples_.front().time < sampleCutoff) {
+            throughputSamples_.erase(throughputSamples_.begin());
+        }
     }
 
     if (robots.empty() || dt <= 0.0) {
