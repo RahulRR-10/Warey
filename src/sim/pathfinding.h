@@ -31,4 +31,7 @@ PathResult findPath(const Grid& grid,
                     Int2 start,
                     Int2 goal,
                     const std::vector<Int2>& blockedCells = {},
-                    bool oneWayAisles = false);
+                    bool oneWayAisles = false,
+                    int turnPenalty = 0,
+                    const std::vector<Int2>& penaltyCells = {},
+                    int cellPenalty = 6);

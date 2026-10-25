@@ -44,22 +44,44 @@ int cellIndex(const Grid& grid, Int2 cell) {
 // Vertical aisles alternate direction in double-lane pairs:
 // Southbound (increasing z): x = 0, 4, 8, 12
 // Northbound (decreasing z): x = 1, 5, 9, 13
-// Cross-aisles (z <= 1, z in {6, 7}, z >= 11) and the open area (x >= 16)
-// are bidirectional. This eliminates head-on deadlocks in vertical aisles.
-bool oneWayAllows(const Int2& from, const Int2& to) {
-    if (from.x != to.x || from.x >= 16) {
+// Horizontal cross-aisles:
+// Row 1 (top): Eastbound toward conveyor bay (increasing x)
+// Row 0 (top): Westbound toward chargers/racks (decreasing x)
+// Row 6 (middle): Eastbound toward conveyor bay (increasing x)
+// Row 7 (middle): Westbound toward racks (decreasing x)
+// Bottom cross-aisle (row 11) and the eastern staging area (x >= 16)
+// are bidirectional.
+// This completely eliminates head-on standoffs and aisle gridlock.
+bool oneWayAllows(const Int2& from, const Int2& to, Int2 start, Int2 goal) {
+    (void)start;
+    (void)goal;
+    // Staging and parking area on the right (x >= 16) is wide and bidirectional.
+    if (from.x >= 16 || to.x >= 16) {
         return true;
     }
-    if ((from.z <= 1 && to.z <= 1) ||
-        ((from.z == 6 || from.z == 7) && (to.z == 6 || to.z == 7)) ||
-        (from.z >= 11 && to.z >= 11)) {
+    // Bottom cross-aisle (row 11) is bidirectional.
+    if (from.z >= 11 && to.z >= 11) {
         return true;
     }
-    if (from.x == 0 || from.x == 4 || from.x == 8 || from.x == 12) {
-        return to.z >= from.z;
+    // Vertical aisles within rack blocks:
+    if (from.x == to.x) {
+        // Southbound vertical lanes: x = 0, 4, 8, 12
+        if (from.x == 0 || from.x == 4 || from.x == 8 || from.x == 12) {
+            return to.z >= from.z;
+        }
+        // Northbound vertical lanes: x = 1, 5, 9, 13
+        if (from.x == 1 || from.x == 5 || from.x == 9 || from.x == 13) {
+            return to.z <= from.z;
+        }
     }
-    if (from.x == 1 || from.x == 5 || from.x == 9 || from.x == 13) {
-        return to.z <= from.z;
+    // Horizontal cross-aisles:
+    if (from.z == to.z) {
+        // Middle cross-aisle: row 6 Eastbound (to bay), row 7 Westbound (from bay)
+        if (from.z == 6) return to.x >= from.x;
+        if (from.z == 7) return to.x <= from.x;
+        // Top cross-aisle: row 1 Eastbound (to bay), row 0 Westbound (from bay)
+        if (from.z == 1) return to.x >= from.x;
+        if (from.z == 0) return to.x <= from.x;
     }
     return true;
 }
@@ -70,7 +92,10 @@ PathResult findPath(const Grid& grid,
                     Int2 start,
                     Int2 goal,
                     const std::vector<Int2>& blockedCells,
-                    bool oneWayAisles) {
+                    bool oneWayAisles,
+                    int turnPenalty,
+                    const std::vector<Int2>& penaltyCells,
+                    int cellPenalty) {
     PathResult result;
 
     if (!grid.inBounds(start.x, start.z) || !grid.inBounds(goal.x, goal.z)) {
@@ -85,6 +110,13 @@ PathResult findPath(const Grid& grid,
     for (const Int2& cell : blockedCells) {
         if (grid.inBounds(cell.x, cell.z)) {
             blocked[static_cast<std::size_t>(cellIndex(grid, cell))] = 1;
+        }
+    }
+
+    std::vector<int> penalty(static_cast<std::size_t>(cellCount), 0);
+    for (const Int2& cell : penaltyCells) {
+        if (grid.inBounds(cell.x, cell.z) && cell != start && cell != goal) {
+            penalty[static_cast<std::size_t>(cellIndex(grid, cell))] = cellPenalty;
         }
     }
 
@@ -141,7 +173,7 @@ PathResult findPath(const Grid& grid,
             if (!grid.inBounds(next.x, next.z) || !grid.isDrivable(next.x, next.z)) {
                 continue;
             }
-            if (oneWayAisles && !oneWayAllows(currentCell, next)) {
+            if (oneWayAisles && !oneWayAllows(currentCell, next, start, goal)) {
                 continue;
             }
 
@@ -151,7 +183,20 @@ PathResult findPath(const Grid& grid,
                 continue;
             }
 
-            const int tentativeG = current.g + 1;
+            int stepCost = 1 + penalty[static_cast<std::size_t>(nextIndex)];
+            if (turnPenalty > 0 && parent[currentIndex] != -1) {
+                const int pIdx = parent[currentIndex];
+                const Int2 pCell{pIdx % grid.width(), pIdx / grid.width()};
+                const int dx0 = currentCell.x - pCell.x;
+                const int dz0 = currentCell.z - pCell.z;
+                const int dx1 = next.x - currentCell.x;
+                const int dz1 = next.z - currentCell.z;
+                if (dx0 != dx1 || dz0 != dz1) {
+                    stepCost += turnPenalty;
+                }
+            }
+
+            const int tentativeG = current.g + stepCost;
             if (tentativeG < gScore[static_cast<std::size_t>(nextIndex)]) {
                 gScore[static_cast<std::size_t>(nextIndex)] = tentativeG;
                 parent[static_cast<std::size_t>(nextIndex)] = current.index;

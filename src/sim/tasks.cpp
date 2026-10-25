@@ -103,10 +103,13 @@ int TaskQueue::chooseTaskForRobot(const Grid& grid,
         }
         const std::vector<Int2> blocked =
             reservations != nullptr ? reservations->blockedCellsFor(robot.id)
-                                     : std::vector<Int2>{};
+                                    : std::vector<Int2>{};
+        const std::vector<Int2> soft =
+            reservations != nullptr ? reservations->softCellsFor(robot.id)
+                                    : std::vector<Int2>{};
         for (const Int2& access : candidates) {
             const PathResult route =
-                findRobotPath(grid, robot.cell, access, blocked);
+                findRobotPath(grid, robot.cell, access, blocked, soft);
             if (!route.found) {
                 continue;
             }

@@ -201,4 +201,5 @@ if(WAREHOUSE_BUILD_TESTS)
     endif()
 
     add_test(NAME reservation COMMAND reservation_test)
+
 endif()

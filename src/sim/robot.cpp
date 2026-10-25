@@ -136,20 +136,22 @@ bool tryRecoverFromWait(Robot& robot,
         return false;
     }
 
-    const std::vector<Int2> blocked =
-        reservations->blockedCellsFor(robot.id);
+    std::vector<Int2> blocked = reservations->blockedCellsFor(robot.id);
+    if (robot.nextCell.x >= 0 && robot.nextCell != robot.cell) {
+        blocked.push_back(robot.nextCell);
+    }
+    const std::vector<Int2> soft = reservations->softCellsFor(robot.id);
 
     if (robot.replanCount < cfg::kRobotMaxReplans) {
         const PathResult alternative =
-            findRobotPath(grid, robot.cell, goal, blocked);
+            findRobotPath(grid, robot.cell, goal, blocked, soft);
         if (alternative.found && !alternative.empty()) {
             const RobotState state = robot.state;
             setPath(robot, grid, alternative, state, reservations);
             ++robot.replanCount;
-            std::printf("[traffic] robot #%d replanned around %zu locked "
-                        "cell(s); attempt %d/%d\n",
-                        robot.id, blocked.size(), robot.replanCount,
-                        cfg::kRobotMaxReplans);
+            robot.waitTimer = 0.0f;
+            std::printf("[traffic] robot #%d replanned around blockage; attempt %d/%d\n",
+                        robot.id, robot.replanCount, cfg::kRobotMaxReplans);
             std::fflush(stdout);
             return true;
         }
@@ -178,19 +180,20 @@ bool tryRecoverFromWait(Robot& robot,
         std::vector<Int2> retryBlocked = blocked;
         retryBlocked.push_back(robot.cell);
         const PathResult retry =
-            findRobotPath(grid, backup, goal, retryBlocked);
+            findRobotPath(grid, backup, goal, retryBlocked, soft);
         if (!retry.found || retry.empty()) {
             continue;
         }
-        if (!reservations->tryLock(robot.id, backup)) {
+        if (!reservations->tryLock(robot.id, backup, false)) {
             continue;
         }
 
         const RobotState state = robot.state;
         const PathResult combined = combineWithFirstStep(robot.cell, retry);
         setPath(robot, grid, combined, state, reservations);
-        reservations->tryLock(robot.id, backup);
+        reservations->tryLock(robot.id, backup, false);
         robot.replanCount = 0;
+        robot.waitTimer = 0.0f;
 
         std::printf("[traffic] robot #%d turning around to back up to "
                     "(%d,%d) and retry\n",
@@ -223,16 +226,10 @@ bool updateDrive(Robot& robot,
     robot.cell = current;
     robot.nextCell = next;
 
-    const float targetHeading = headingTo(current, next);
-    robot.targetHeading = targetHeading;
-    if (!rotateToward(robot, targetHeading, dt)) {
-        return false;
-    }
-
     if (reservations != nullptr) {
-        reservations->tryLock(robot.id, current);
+        reservations->tryLock(robot.id, current, false);
         if (!reservations->hasLock(robot.id, next)) {
-            if (reservations->tryLock(robot.id, next)) {
+            if (reservations->tryLock(robot.id, next, false)) {
                 robot.waiting = false;
                 robot.waitTimer = 0.0f;
                 robot.replanCount = 0;
@@ -240,10 +237,19 @@ bool updateDrive(Robot& robot,
                 robot.waiting = true;
                 robot.speed = 0.0f;
                 robot.waitTimer += dt;
+                if (robot.waitTimer >= 1.5f) {
+                    reservations->setStationary(robot.id, current, true);
+                }
                 tryRecoverFromWait(robot, grid, reservations);
                 return false;
             }
         }
+    }
+
+    const float targetHeading = headingTo(current, next);
+    robot.targetHeading = targetHeading;
+    if (!rotateToward(robot, targetHeading, dt)) {
+        return false;
     }
 
     const Vec3 currentCenter = grid.cellCenter(current.x, current.z);
@@ -282,7 +288,8 @@ bool updateDrive(Robot& robot,
         robot.cell = next;
         if (reservations != nullptr) {
             reservations->release(robot.id, current);
-            reservations->tryLock(robot.id, next);
+            const bool arrived = (robot.pathIdx + 1 >= robot.path.size());
+            reservations->tryLock(robot.id, next, arrived);
         }
 
         if (goalSegment || turnAtEnd) {
@@ -372,11 +379,13 @@ bool assignPickTask(Robot& robot,
     }
 
     std::vector<Int2> blocked;
+    std::vector<Int2> soft;
     if (reservations != nullptr) {
         blocked = reservations->blockedCellsFor(robot.id);
+        soft = reservations->softCellsFor(robot.id);
     }
     const PathResult toRack =
-        findRobotPath(grid, robot.cell, accessCell, blocked);
+        findRobotPath(grid, robot.cell, accessCell, blocked, soft);
     if (toRack.empty()) {
         return false;
     }
@@ -399,8 +408,10 @@ bool planBayRoute(Robot& robot,
                   const Grid& grid,
                   ReservationManager* reservations) {
     std::vector<Int2> blocked;
+    std::vector<Int2> soft;
     if (reservations != nullptr) {
         blocked = reservations->blockedCellsFor(robot.id);
+        soft = reservations->softCellsFor(robot.id);
     }
 
     auto tryStation = [&](int station) {
@@ -411,7 +422,7 @@ bool planBayRoute(Robot& robot,
             return false;
         }
         const PathResult route =
-            findRobotPath(grid, robot.cell, access, blocked);
+            findRobotPath(grid, robot.cell, access, blocked, soft);
         if (!route.found) {
             return false;
         }
@@ -420,7 +431,7 @@ bool planBayRoute(Robot& robot,
             Int2{cfg::kRobotBayDropCells[station][0],
                  cfg::kRobotBayDropCells[station][1]};
         if (reservations != nullptr) {
-            reservations->tryLock(robot.id, access);
+            reservations->tryLock(robot.id, access, true);
         }
         setPath(robot, grid, route, RobotState::ToBay, reservations);
         return true;
@@ -443,11 +454,12 @@ bool planBayRoute(Robot& robot,
     for (int station = 0; station < cfg::kBayStationCount; ++station) {
         const Int2 access{cfg::kRobotBayAccessCells[station][0],
                           cfg::kRobotBayAccessCells[station][1]};
-        if (access == robot.taskBayAccessCell) {
+        if (access == robot.taskBayAccessCell ||
+            (reservations != nullptr && reservations->lockedByOther(access, robot.id))) {
             continue;
         }
         const PathResult route =
-            findRobotPath(grid, robot.cell, access, blocked);
+            findRobotPath(grid, robot.cell, access, blocked, soft);
         if (route.found) {
             alternatives.emplace_back(route.cost, station);
         }
@@ -476,11 +488,13 @@ bool parkRobot(Robot& robot,
     }
 
     std::vector<Int2> blocked;
+    std::vector<Int2> soft;
     if (reservations != nullptr) {
         blocked = reservations->blockedCellsFor(robot.id);
+        soft = reservations->softCellsFor(robot.id);
     }
     const PathResult route =
-        findRobotPath(grid, robot.cell, homeCell, blocked);
+        findRobotPath(grid, robot.cell, homeCell, blocked, soft);
     if (route.empty()) {
         return false;
     }
