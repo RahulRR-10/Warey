@@ -407,7 +407,13 @@ void drawBeacon(const Robot& robot, const TextureManager& textures) {
     glDisable(GL_LIGHTING);
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_CULL_FACE);
-    glColor3fv(cfg::kRobotBeaconColor);
+    const float* beaconColor = cfg::kRobotBeaconColor;
+    if (robot.state == RobotState::Broken || robot.battery < cfg::kRobotLowBatteryThreshold) {
+        beaconColor = cfg::kRobotBeaconRedColor;
+    } else if (robot.state == RobotState::Charging) {
+        beaconColor = cfg::kRobotBeaconGreenColor;
+    }
+    glColor3fv(beaconColor);
     drawDome({0.0f, domeBaseY, cfg::kRobotBeaconZ},
              cfg::kRobotBeaconRadius,
              cfg::kRobotBeaconDomeHeight,

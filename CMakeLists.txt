@@ -370,4 +370,30 @@ if(WAREHOUSE_BUILD_TESTS)
 
     add_test(NAME effects COMMAND effects_test)
 
+    add_executable(charging_whatif_test
+        tests/test_charging_whatif.cpp
+        src/sim/grid.cpp
+        src/sim/pathfinding.cpp
+        src/sim/reservation.cpp
+        src/sim/robot.cpp
+        src/sim/tasks.cpp
+        src/sim/stats.cpp
+        src/sim/traffic.cpp
+    )
+    target_include_directories(charging_whatif_test PRIVATE src)
+    set_target_properties(charging_whatif_test PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    if(WIN32)
+        target_compile_definitions(charging_whatif_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    endif()
+    if(MSVC)
+        target_compile_options(charging_whatif_test PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(charging_whatif_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_compile_options(charging_whatif_test PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(NAME charging_whatif COMMAND charging_whatif_test)
+
 endif()

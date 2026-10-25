@@ -70,6 +70,9 @@ public:
     // frames. Zero (the default) means run until the user quits.
     void setFrameLimit(int frames);
 
+    // Explicitly set fleet size (1..20)
+    void setInitialRobotCount(int count) { userRobotCount_ = count; }
+
     // Phase 8 stress mode: 12 robots, an order every 0.5 s, and a bounded run
     // (default 300 s) for automated overlap/deadlock verification.
     void setStressMode(bool enabled, int seconds = cfg::kStressDurationSeconds);
@@ -95,6 +98,13 @@ private:
     void setupMenus();
     void handleMouseClick(int x, int y);
     void toggleSelectedRobotBroken();
+    void sendSelectedRobotToCharger();
+    void addRobot();
+    void removeRobot();
+    void decreaseSimSpeed();
+    void increaseSimSpeed();
+    void toggleSimPause();
+    void updateFleetBatteryAndCharging(double dt);
     void toggleFog();
     void toggleShadows();
     void toggleHeatmap();
@@ -121,6 +131,10 @@ private:
     ReservationManager reservations_;
     TrafficManager traffic_;
     int robotCount_ = cfg::kRobotCount;
+    int userRobotCount_ = 0;
+    int nextRobotId_ = 5;
+    float simSpeed_ = 1.0f;
+    bool simPaused_ = false;
     bool stressMode_ = false;
     int stressDurationSeconds_ = cfg::kStressDurationSeconds;
     bool stressSummaryLogged_ = false;
@@ -131,6 +145,9 @@ private:
     int leftClickStartX_ = 0;
     int leftClickStartY_ = 0;
     bool isLeftDragging_ = false;
+    double lastHoverPickTime_ = 0.0;
+    int lastHoverX_ = -1;
+    int lastHoverY_ = -1;
 
     int viewportWidth_ = cfg::kWindowWidth;
     int viewportHeight_ = cfg::kWindowHeight;

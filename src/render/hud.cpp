@@ -467,7 +467,9 @@ void Hud::renderDashboard(int screenWidth,
                          bool emergencyMode,
                          bool autoOrders,
                          bool shadowsEnabled,
-                         bool fogEnabled) const {
+                         bool fogEnabled,
+                         float simSpeed,
+                         bool simPaused) const {
     if (!hudEnabled_) {
         return;
     }
@@ -520,7 +522,11 @@ void Hud::renderDashboard(int screenWidth,
     // Sim time & speed
     char timeStr[32];
     formatTimestamp(simTime, timeStr, sizeof(timeStr));
-    std::snprintf(buf, sizeof(buf), "Time: %s  |  Speed: 1.0x", timeStr);
+    if (simPaused) {
+        std::snprintf(buf, sizeof(buf), "Time: %s  |  Speed: PAUSED", timeStr);
+    } else {
+        std::snprintf(buf, sizeof(buf), "Time: %s  |  Speed: %.2fx", timeStr, simSpeed);
+    }
     glColor4fv(cfg::kHudTextNormal);
     drawBitmapString(margin + 14.0f, curY + statusH - 42.0f, GLUT_BITMAP_HELVETICA_10, buf);
 
@@ -722,9 +728,15 @@ void Hud::renderDashboard(int screenWidth,
     // 6. BOTTOM-CENTER: FLEET BAR (ONE TILE PER ROBOT)
     // =========================================================================
     const int robotCount = static_cast<int>(robots.size());
-    const float tileW = 46.0f;
+    const float availableW = static_cast<float>(screenWidth) - 480.0f;
+    float tileW = 46.0f;
+    float tileGap = 6.0f;
+    if (robotCount * (tileW + tileGap) + 14.0f > availableW && robotCount > 0) {
+        tileW = std::max(22.0f, (availableW - 14.0f) / static_cast<float>(robotCount) - 4.0f);
+        tileGap = 4.0f;
+    }
     const float tileH = 38.0f;
-    const float fleetW = static_cast<float>(robotCount) * (tileW + 6.0f) + 14.0f;
+    const float fleetW = static_cast<float>(robotCount) * (tileW + tileGap) + 14.0f;
     const float fleetX = 0.5f * (static_cast<float>(screenWidth) - fleetW);
     const float fleetY = margin;
 
@@ -735,7 +747,7 @@ void Hud::renderDashboard(int screenWidth,
 
     for (int i = 0; i < robotCount; ++i) {
         const Robot& r = robots[i];
-        const float tx = fleetX + 8.0f + static_cast<float>(i) * (tileW + 6.0f);
+        const float tx = fleetX + 8.0f + static_cast<float>(i) * (tileW + tileGap);
         const float ty = fleetY + 6.0f;
 
         const bool isSelected = (i == selectedRobotIndex);
@@ -806,9 +818,15 @@ void Hud::renderDashboard(int screenWidth,
 
 int Hud::getClickedFleetBarRobot(int mouseX, int mouseY, int screenWidth, int screenHeight, int robotCount) const {
     const float margin = 16.0f;
-    const float tileW = 46.0f;
+    const float availableW = static_cast<float>(screenWidth) - 480.0f;
+    float tileW = 46.0f;
+    float tileGap = 6.0f;
+    if (robotCount * (tileW + tileGap) + 14.0f > availableW && robotCount > 0) {
+        tileW = std::max(22.0f, (availableW - 14.0f) / static_cast<float>(robotCount) - 4.0f);
+        tileGap = 4.0f;
+    }
     const float tileH = 38.0f;
-    const float fleetW = static_cast<float>(robotCount) * (tileW + 6.0f) + 14.0f;
+    const float fleetW = static_cast<float>(robotCount) * (tileW + tileGap) + 14.0f;
     const float fleetX = 0.5f * (static_cast<float>(screenWidth) - fleetW);
     const float fleetY = margin;
 
@@ -821,7 +839,7 @@ int Hud::getClickedFleetBarRobot(int mouseX, int mouseY, int screenWidth, int sc
     }
 
     for (int i = 0; i < robotCount; ++i) {
-        const float tx = fleetX + 8.0f + static_cast<float>(i) * (tileW + 6.0f);
+        const float tx = fleetX + 8.0f + static_cast<float>(i) * (tileW + tileGap);
         if (glX >= tx && glX <= tx + tileW) {
             return i;
         }
@@ -874,8 +892,8 @@ void Hud::renderHelpOverlay(int screenWidth, int screenHeight) const {
     glRectf(0.0f, 0.0f, static_cast<float>(screenWidth), static_cast<float>(screenHeight));
 
     // Centered modal box
-    const float boxW = std::min(780.0f, static_cast<float>(screenWidth) - 40.0f);
-    const float boxH = std::min(510.0f, static_cast<float>(screenHeight) - 40.0f);
+    const float boxW = std::min(800.0f, static_cast<float>(screenWidth) - 40.0f);
+    const float boxH = std::min(550.0f, static_cast<float>(screenHeight) - 30.0f);
     const float boxX = 0.5f * (static_cast<float>(screenWidth) - boxW);
     const float boxY = 0.5f * (static_cast<float>(screenHeight) - boxH);
 
@@ -977,6 +995,14 @@ void Hud::renderHelpOverlay(int screenWidth, int screenHeight) const {
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "O: Toggle Automatic Orders");
     rowY -= 17.0f;
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "B: Break / Repair Selected Bot");
+    rowY -= 17.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "C: Send Selected to Charger");
+    rowY -= 17.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "+ / - : Add / Remove Robot");
+    rowY -= 17.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "[ / ] : Sim Speed (0.25x - 8x)");
+    rowY -= 17.0f;
+    drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "P: Pause / Resume Simulation");
     rowY -= 17.0f;
     drawBitmapString(col2X, rowY, GLUT_BITMAP_HELVETICA_10, "E: Emergency Mode (Siren/Red)");
 

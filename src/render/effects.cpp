@@ -252,6 +252,58 @@ void EffectsManager::triggerBrokenSparks(const Vec3& robotPos) {
     }
 }
 
+void EffectsManager::triggerSpawnEffect(const Vec3& pos) {
+    constexpr int kCount = 45;
+    for (int i = 0; i < kCount; ++i) {
+        if (sparks_.size() >= static_cast<std::size_t>(cfg::kMaxDynamicSparks)) {
+            sparks_.erase(sparks_.begin());
+        }
+        DynamicSpark s;
+        s.pos = pos;
+        s.pos.y += 0.20f;
+
+        const float angle = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(kCount) + randomFloat(-0.2f, 0.2f);
+        const float spd = randomFloat(1.5f, 3.5f);
+        s.vel.x = std::cos(angle) * spd;
+        s.vel.y = randomFloat(2.0f, 4.5f);
+        s.vel.z = std::sin(angle) * spd;
+
+        s.r = randomFloat(0.15f, 0.35f);
+        s.g = randomFloat(0.80f, 1.0f);
+        s.b = 1.0f;
+        s.alpha = 1.0f;
+        s.life = randomFloat(0.50f, 0.85f);
+        s.maxLife = s.life;
+        s.size = randomFloat(3.0f, 5.0f);
+        sparks_.push_back(s);
+    }
+}
+
+void EffectsManager::triggerDespawnEffect(const Vec3& pos) {
+    constexpr int kCount = 40;
+    for (int i = 0; i < kCount; ++i) {
+        if (sparks_.size() >= static_cast<std::size_t>(cfg::kMaxDynamicSparks)) {
+            sparks_.erase(sparks_.begin());
+        }
+        DynamicSpark s;
+        s.pos = pos;
+        s.pos.y += 0.25f;
+
+        s.vel.x = randomFloat(-1.5f, 1.5f);
+        s.vel.y = randomFloat(2.5f, 5.0f);
+        s.vel.z = randomFloat(-1.5f, 1.5f);
+
+        s.r = 1.0f;
+        s.g = randomFloat(0.70f, 0.95f);
+        s.b = randomFloat(0.10f, 0.30f);
+        s.alpha = 1.0f;
+        s.life = randomFloat(0.40f, 0.75f);
+        s.maxLife = s.life;
+        s.size = randomFloat(3.0f, 5.5f);
+        sparks_.push_back(s);
+    }
+}
+
 void EffectsManager::update(float dt, const std::vector<Robot>& robots) {
     if (dt <= 0.0f) {
         return;
@@ -523,9 +575,9 @@ void EffectsManager::renderGlowBillboards(const std::vector<Robot>& robots,
         const float pulse = 0.75f + 0.25f * std::sin(static_cast<float>(timeSeconds) * 8.0f);
         const float radius = cfg::kBeaconGlowRadius * pulse;
 
-        // Color based on state
+        // Color based on state: amber normal, red broken/low battery, green charging
         float r = 1.0f, g = 0.75f, b = 0.15f;
-        if (emergencyMode || robot.state == RobotState::Broken) {
+        if (emergencyMode || robot.state == RobotState::Broken || robot.battery < cfg::kRobotLowBatteryThreshold) {
             r = 1.0f; g = 0.15f; b = 0.15f;
         } else if (robot.state == RobotState::Charging) {
             r = 0.20f; g = 1.0f; b = 0.35f;
@@ -580,8 +632,10 @@ void EffectsManager::renderLightCones(const std::vector<Robot>& robots, bool eme
         const Vec3 baseRight = normalize(cross(forwardDir, baseUp));
 
         float r = 1.0f, g = 0.70f, b = 0.15f;
-        if (emergencyMode || robot.state == RobotState::Broken) {
+        if (emergencyMode || robot.state == RobotState::Broken || robot.battery < cfg::kRobotLowBatteryThreshold) {
             r = 1.0f; g = 0.15f; b = 0.15f;
+        } else if (robot.state == RobotState::Charging) {
+            r = 0.20f; g = 1.0f; b = 0.35f;
         }
 
         constexpr int kSegments = 16;

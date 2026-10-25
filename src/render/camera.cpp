@@ -297,7 +297,7 @@ void CameraController::apply(int viewportWidth, int viewportHeight) const {
 
 void CameraController::update(const InputState& input, double dt, const std::vector<Robot>& robots) {
     if (!robots.empty()) {
-        selectedRobotIndex_ = clampf(static_cast<float>(selectedRobotIndex_), 0.0f, static_cast<float>(robots.size() - 1));
+        selectedRobotIndex_ = std::max(0, std::min(selectedRobotIndex_, static_cast<int>(robots.size()) - 1));
         const Robot& selectedRobot = robots[selectedRobotIndex_];
         pov_.updateRobot(selectedRobot, dt);
         chase_.updateRobot(selectedRobot, dt);
@@ -318,7 +318,7 @@ void CameraController::update(const InputState& input, double dt, const std::vec
     }
     while (wheel < 0) {
         cam.onWheel(-1);
-        --wheel;
+        ++wheel;
     }
 
     cam.update(input, dt);

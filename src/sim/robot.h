@@ -113,6 +113,19 @@ bool parkRobot(Robot& robot,
                Int2 homeCell,
                ReservationManager* reservations = nullptr);
 
+// Finds the nearest available charger cell from the robot's current position.
+// Returns {-1, -1} if no charger is reachable or free.
+Int2 findNearestFreeCharger(const Robot& robot,
+                            const Grid& grid,
+                            const std::vector<Robot>& robots,
+                            const ReservationManager* reservations = nullptr);
+
+// Sends a robot to the specified charger cell.
+bool sendRobotToCharger(Robot& robot,
+                        const Grid& grid,
+                        Int2 chargerCell,
+                        ReservationManager* reservations = nullptr);
+
 // Advances one fixed simulation tick. Events are returned for inventory,
 // task-queue and visual bookkeeping; the caller owns those mutations. When a
 // reservation manager is supplied, the robot locks the next cell before

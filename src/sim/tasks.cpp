@@ -130,7 +130,8 @@ int TaskQueue::chooseTaskForRobot(const Grid& grid,
     }
 
     for (const Robot& robot : robots) {
-        if (robot.state != RobotState::Idle || robot.taskId >= 0) {
+        if (robot.state != RobotState::Idle || robot.taskId >= 0 ||
+            robot.battery < cfg::kRobotLowBatteryThreshold) {
             continue;
         }
         const std::vector<Int2> blocked =

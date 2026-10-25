@@ -62,6 +62,8 @@ public:
     void triggerPickSparks(const Vec3& slotPos);
     void triggerDropDust(const Vec3& bayPos);
     void triggerBrokenSparks(const Vec3& robotPos);
+    void triggerSpawnEffect(const Vec3& pos);
+    void triggerDespawnEffect(const Vec3& pos);
 
     // Frame update for dust motes and dynamic sparks
     void update(float dt, const std::vector<Robot>& robots);

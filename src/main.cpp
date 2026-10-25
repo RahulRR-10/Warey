@@ -2,6 +2,14 @@
 // GLUT setup and callbacks only. All application logic lives in App.
 #include <GL/freeglut.h>
 
+#if defined(_WIN32)
+// Request high-performance dedicated GPU on dual-GPU laptops (NVIDIA Optimus / AMD PowerXpress)
+extern "C" {
+    __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
+    __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -91,6 +99,7 @@ void onClose() {
 
 void printUsage(const char* executable) {
     std::printf("Usage: %s [options]\n", executable);
+    std::printf("  --robots N   set initial fleet size (1..20, default 4)\n");
     std::printf("  --frames N   render N frames then exit (automated smoke test)\n");
     std::printf("  --stress     run 12 robots at 2 orders/s for 300 s, then exit\n");
     std::printf("  --stress-seconds N  override the stress run duration\n");
@@ -109,6 +118,7 @@ void printUsage(const char* executable) {
 
 struct Options {
     int frameLimit = 0;
+    int robots = 0;
     bool stress = false;
     int stressSeconds = cfg::kStressDurationSeconds;
     bool showHelp = false;
@@ -132,6 +142,16 @@ bool parseOptions(int argc, char** argv, Options& options) {
         const char* arg = argv[i];
         if (std::strcmp(arg, "-h") == 0 || std::strcmp(arg, "--help") == 0) {
             options.showHelp = true;
+        } else if (std::strcmp(arg, "--robots") == 0) {
+            if (i + 1 >= argc || !parsePositiveInt(argv[++i], options.robots)) {
+                std::fprintf(stderr, "--robots expects a positive integer (1..20)\n");
+                return false;
+            }
+        } else if (std::strncmp(arg, "--robots=", 9) == 0) {
+            if (!parsePositiveInt(arg + 9, options.robots)) {
+                std::fprintf(stderr, "--robots expects a positive integer (1..20)\n");
+                return false;
+            }
         } else if (std::strcmp(arg, "--frames") == 0) {
             if (i + 1 >= argc || !parsePositiveInt(argv[++i], options.frameLimit)) {
                 std::fprintf(stderr, "--frames expects a non-negative integer\n");
@@ -203,6 +223,9 @@ int main(int argc, char** argv) {
 
     g_app = std::make_unique<App>();
     g_app->setFrameLimit(options.frameLimit);
+    if (options.robots > 0) {
+        g_app->setInitialRobotCount(options.robots);
+    }
     g_app->setStressMode(options.stress, options.stressSeconds);
     g_app->onInit();
 

@@ -542,6 +542,96 @@ bool parkRobot(Robot& robot,
     return true;
 }
 
+Int2 findNearestFreeCharger(const Robot& robot,
+                            const Grid& grid,
+                            const std::vector<Robot>& robots,
+                            const ReservationManager* reservations) {
+    const auto& chargers = grid.chargerCells();
+    if (chargers.empty()) {
+        return Int2{-1, -1};
+    }
+
+    std::vector<Int2> blocked;
+    std::vector<Int2> soft;
+    if (reservations != nullptr) {
+        blocked = reservations->blockedCellsFor(robot.id);
+        soft = reservations->softCellsFor(robot.id);
+    }
+
+    Int2 bestCharger{-1, -1};
+    int bestCost = std::numeric_limits<int>::max();
+
+    for (const Int2& charger : chargers) {
+        if (robot.cell == charger) {
+            return charger;
+        }
+
+        bool occupied = false;
+        for (const Robot& other : robots) {
+            if (other.id == robot.id) continue;
+            if (other.cell == charger || other.nextCell == charger) {
+                occupied = true;
+                break;
+            }
+            if ((other.state == RobotState::ToCharger || other.state == RobotState::Charging) &&
+                !other.path.empty() && other.path.back() == charger) {
+                occupied = true;
+                break;
+            }
+            if (other.state == RobotState::Charging && other.cell == charger) {
+                occupied = true;
+                break;
+            }
+        }
+        if (occupied) {
+            continue;
+        }
+
+        const PathResult route = findRobotPath(grid, robot.cell, charger, blocked, soft);
+        if (route.found && route.cost < bestCost) {
+            bestCost = route.cost;
+            bestCharger = charger;
+        }
+    }
+
+    return bestCharger;
+}
+
+bool sendRobotToCharger(Robot& robot,
+                        const Grid& grid,
+                        Int2 chargerCell,
+                        ReservationManager* reservations) {
+    if (chargerCell.x < 0 || !grid.isDrivable(chargerCell.x, chargerCell.z)) {
+        return false;
+    }
+    if (robot.cell == chargerCell) {
+        robot.state = RobotState::Charging;
+        robot.speed = 0.0f;
+        robot.stateTimer = 0.0f;
+        if (reservations != nullptr) {
+            reservations->releaseAllExcept(robot.id, robot.cell);
+            reservations->setStationary(robot.id, robot.cell, true);
+        }
+        return true;
+    }
+
+    std::vector<Int2> blocked;
+    std::vector<Int2> soft;
+    if (reservations != nullptr) {
+        blocked = reservations->blockedCellsFor(robot.id);
+        soft = reservations->softCellsFor(robot.id);
+    }
+
+    const PathResult route = findRobotPath(grid, robot.cell, chargerCell, blocked, soft);
+    if (!route.found || route.empty()) {
+        return false;
+    }
+
+    setPath(robot, grid, route, RobotState::ToCharger, reservations);
+    robot.speed = 0.0f;
+    return true;
+}
+
 RobotEvent updateRobot(Robot& robot,
                        const Grid& grid,
                        float dt,
@@ -670,7 +760,33 @@ RobotEvent updateRobot(Robot& robot,
         }
 
         case RobotState::ToCharger:
+            if (updateDrive(robot, grid, dt, reservations)) {
+                robot.state = RobotState::Charging;
+                robot.speed = 0.0f;
+                robot.stateTimer = 0.0f;
+                if (reservations != nullptr) {
+                    reservations->releaseAllExcept(robot.id, robot.cell);
+                    reservations->setStationary(robot.id, robot.cell, true);
+                }
+            }
+            break;
+
         case RobotState::Charging:
+            robot.speed = 0.0f;
+            robot.stateTimer += dt;
+            robot.battery = std::min(1.0f, robot.battery + cfg::kRobotChargeRatePerSecond * dt);
+            if (robot.battery >= cfg::kRobotChargedThreshold) {
+                robot.battery = std::max(robot.battery, cfg::kRobotChargedThreshold);
+                robot.state = RobotState::Idle;
+                robot.stateTimer = 0.0f;
+                robot.waitTimer = 0.0f;
+                robot.replanCount = 0;
+                if (reservations != nullptr) {
+                    reservations->setStationary(robot.id, robot.cell, false);
+                }
+            }
+            break;
+
         case RobotState::Broken:
         case RobotState::Waiting:
             robot.speed = 0.0f;

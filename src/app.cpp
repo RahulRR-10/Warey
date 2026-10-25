@@ -140,8 +140,11 @@ void App::onInit() {
     glGetIntegerv(GL_SAMPLES, &sampleCount);
     glGetIntegerv(GL_SAMPLE_BUFFERS, &sampleBuffers);
 
+    const GLubyte* vendor = glGetString(GL_VENDOR);
+    std::printf("[init] Active GPU     : %s (%s)\n",
+                renderer ? reinterpret_cast<const char*>(renderer) : "unknown",
+                vendor ? reinterpret_cast<const char*>(vendor) : "unknown");
     std::printf("[init] OpenGL version : %s\n", version ? reinterpret_cast<const char*>(version) : "unknown");
-    std::printf("[init] Renderer       : %s\n", renderer ? reinterpret_cast<const char*>(renderer) : "unknown");
     std::printf("[init] Stencil bits   : %d (Phase 14 needs >= 1)\n", stencilBits);
     std::printf("[init] Multisampling  : %d buffer(s), %d sample(s) (GLUT_MULTISAMPLE requested)\n",
                 sampleBuffers, sampleCount);
@@ -230,10 +233,20 @@ void App::onIdle() {
     lastFrameTime_ = now;
     lastFrameDelta_ = frameDelta;
 
+#ifdef _WIN32
+    // Frame pacer: prevent uncapped busy-spinning that causes laptop overheating and stutter
+    if (frameDelta < 0.005) {
+        Sleep(1);
+    }
+#endif
+
     // FixedTimestep also rejects negative deltas and clamps stalls.
-    const int steps = stepClock_.advance(frameDelta);
-    for (int i = 0; i < steps; ++i) {
-        updateSimulation(cfg::kSimDt);
+    if (!simPaused_) {
+        const double scaledDelta = frameDelta * static_cast<double>(simSpeed_);
+        const int steps = stepClock_.advance(scaledDelta);
+        for (int i = 0; i < steps; ++i) {
+            updateSimulation(cfg::kSimDt);
+        }
     }
 
     // Camera movement is a view concern, not simulation state. It uses the
@@ -280,6 +293,9 @@ void App::updateSimulation(double dt) {
     stats_.update(sim_.timeSeconds, dt, sim_.robots);
     stats_.maybePrint(sim_.timeSeconds);
 
+    // Phase 15: Fleet battery monitoring and low-battery charger dispatch
+    updateFleetBatteryAndCharging(dt);
+
     // Phase 14: Update dust motes, dynamic sparks and broken robot effects
     effects_.update(static_cast<float>(dt), sim_.robots);
 
@@ -321,18 +337,30 @@ void App::updateSimulation(double dt) {
 
 void App::initializeRobots() {
     sim_.robots.clear();
-    robotCount_ = stressMode_ ? cfg::kStressRobotCount : cfg::kRobotCount;
+    if (userRobotCount_ > 0) {
+        robotCount_ = std::min(cfg::kMaxFleetRobots, std::max(1, userRobotCount_));
+    } else {
+        robotCount_ = stressMode_ ? cfg::kStressRobotCount : cfg::kRobotCount;
+    }
+    nextRobotId_ = robotCount_ + 1;
 
     for (int i = 0; i < robotCount_; ++i) {
         Robot robot;
-        const Int2 cell = stressMode_
-                              ? Int2{cfg::kParkingCells[i][0],
-                                     cfg::kParkingCells[i][1]}
-                              : Int2{cfg::kRobotSpawnCells[i][0],
-                                     cfg::kRobotSpawnCells[i][1]};
+        Int2 cell;
+        Int2 home;
+        if (i < cfg::kParkingCellCount) {
+            cell = (stressMode_ || userRobotCount_ > 4)
+                       ? Int2{cfg::kParkingCells[i][0], cfg::kParkingCells[i][1]}
+                       : Int2{cfg::kRobotSpawnCells[i][0], cfg::kRobotSpawnCells[i][1]};
+            home = Int2{cfg::kParkingCells[i][0], cfg::kParkingCells[i][1]};
+        } else {
+            // Extra robots beyond parking block spawn in upper aisle (row z=1)
+            const int extraIdx = i - cfg::kParkingCellCount;
+            cell = Int2{1 + extraIdx * 2, 1};
+            home = cell;
+        }
         initRobot(robot, i + 1, cell, grid_, 0.0f);
-        robot.homeCell = Int2{cfg::kParkingCells[i][0],
-                              cfg::kParkingCells[i][1]};
+        robot.homeCell = home;
         sim_.robots.push_back(robot);
     }
 
@@ -457,7 +485,18 @@ void App::handleRobotEvent(const RobotEvent& event) {
                           event.robotId, event.taskId, event.bayCell.x, event.bayCell.z);
             logEvent(EventSeverity::Success, evBuf);
 
-            parkIfIdle(robot);
+            if (robot != nullptr && robot->battery < cfg::kRobotLowBatteryThreshold) {
+                const Int2 charger = findNearestFreeCharger(*robot, grid_, sim_.robots, &reservations_);
+                if (charger.x >= 0) {
+                    sendRobotToCharger(*robot, grid_, charger, &reservations_);
+                    char msg[96];
+                    std::snprintf(msg, sizeof(msg), "Robot #%d LOW BATTERY (%.0f%%) -> heading to charger (%d,%d)",
+                                  robot->id, robot->battery * 100.0f, charger.x, charger.z);
+                    logEvent(EventSeverity::Warning, msg);
+                }
+            } else {
+                parkIfIdle(robot);
+            }
             break;
         }
 
@@ -474,7 +513,18 @@ void App::handleRobotEvent(const RobotEvent& event) {
                           event.taskId, event.robotId);
             logEvent(EventSeverity::Alert, evBuf);
 
-            parkIfIdle(robot);
+            if (robot != nullptr && robot->battery < cfg::kRobotLowBatteryThreshold) {
+                const Int2 charger = findNearestFreeCharger(*robot, grid_, sim_.robots, &reservations_);
+                if (charger.x >= 0) {
+                    sendRobotToCharger(*robot, grid_, charger, &reservations_);
+                    char msg[96];
+                    std::snprintf(msg, sizeof(msg), "Robot #%d LOW BATTERY (%.0f%%) -> heading to charger (%d,%d)",
+                                  robot->id, robot->battery * 100.0f, charger.x, charger.z);
+                    logEvent(EventSeverity::Warning, msg);
+                }
+            } else {
+                parkIfIdle(robot);
+            }
             break;
         }
     }
@@ -748,7 +798,8 @@ void App::onDisplay() {
                              camera_.modeName(), selectedIdx, sim_.robots, grid_,
                              taskQueue_, stats_, lighting_.ceilingLights(),
                              lighting_.emergencyMode(), taskQueue_.autoEnabled(),
-                             effects_.shadowsEnabled(), effects_.fogEnabled());
+                             effects_.shadowsEnabled(), effects_.fogEnabled(),
+                             simSpeed_, simPaused_);
     }
     if (hud_.helpEnabled()) {
         hud_.renderHelpOverlay(viewportWidth_, viewportHeight_);
@@ -789,13 +840,21 @@ void App::updateWindowTitle() {
     const char* pathTag = pathOverlay_ ? " | Path" : "";
     const char* emergTag = lighting_.emergencyMode() ? " | [EMERGENCY]" : "";
     const char* ceilTag = !lighting_.ceilingLights() ? " | Lights OFF" : "";
+    char speedTag[32] = "";
+    if (simPaused_) {
+        std::snprintf(speedTag, sizeof(speedTag), " | PAUSED");
+    } else if (std::fabs(simSpeed_ - 1.0f) > 0.01f) {
+        std::snprintf(speedTag, sizeof(speedTag), " | %.2fx", simSpeed_);
+    }
     std::snprintf(title, sizeof(title),
-                  "%s | %.0f FPS | sim %.1f s | %s (R#%d)%s%s%s",
+                  "%s | %.0f FPS | sim %.1f s%s | %s (R#%d / %zu)%s%s%s",
                   cfg::kWindowTitle,
                   fps_,
                   sim_.timeSeconds,
+                  speedTag,
                   camera_.modeName(),
                   camera_.selectedRobotIndex() + 1,
+                  sim_.robots.size(),
                   pathTag,
                   ceilTag,
                   emergTag);
@@ -888,6 +947,28 @@ void App::onKeyboard(unsigned char key) {
         case 'B':
             toggleSelectedRobotBroken();
             break;
+        case 'c':
+        case 'C':
+            sendSelectedRobotToCharger();
+            break;
+        case '+':
+        case '=':
+            addRobot();
+            break;
+        case '-':
+        case '_':
+            removeRobot();
+            break;
+        case '[':
+            decreaseSimSpeed();
+            break;
+        case ']':
+            increaseSimSpeed();
+            break;
+        case 'p':
+        case 'P':
+            toggleSimPause();
+            break;
         case 'h':
         case 'H':
             hud_.toggleHUD();
@@ -977,8 +1058,16 @@ void App::onMouseMotion(int x, int y) {
 void App::onMousePassiveMotion(int x, int y) {
     input_.onMousePassiveMotion(x, y);
 
-    // Update hovered rack slot
-    hoveredSlot_ = picker_.pickAt(x, y, viewportWidth_, viewportHeight_, grid_, sim_.robots);
+    // Throttle hover picking to prevent synchronous GPU readback pipeline stalls (max 15 Hz)
+    const double now = nowSeconds();
+    if (now - lastHoverPickTime_ >= 0.066) {
+        if (std::abs(x - lastHoverX_) > 2 || std::abs(y - lastHoverY_) > 2) {
+            lastHoverPickTime_ = now;
+            lastHoverX_ = x;
+            lastHoverY_ = y;
+            hoveredSlot_ = picker_.pickAt(x, y, viewportWidth_, viewportHeight_, grid_, sim_.robots);
+        }
+    }
 }
 
 void App::onMouseWheel(int direction) {
@@ -1110,6 +1199,14 @@ void App::setupMenus() {
     glutAddMenuEntry("Queue Random Order (SPACE)", cfg::kMenuDispatchOrder);
     glutAddMenuEntry("Toggle Auto Orders (O)", cfg::kMenuToggleAutoOrders);
     glutAddMenuEntry("Break / Repair Selected (B)", cfg::kMenuToggleBreak);
+    glutAddMenuEntry("Send Selected to Charger (C)", cfg::kMenuSendToCharger);
+    glutAddMenuEntry("Add Robot (+)", cfg::kMenuAddRobot);
+    glutAddMenuEntry("Remove Robot (-)", cfg::kMenuRemoveRobot);
+
+    const int simMenu = glutCreateMenu(menuCallback);
+    glutAddMenuEntry("Sim Speed Up (])", cfg::kMenuSimSpeedUp);
+    glutAddMenuEntry("Sim Speed Down ([)", cfg::kMenuSimSpeedDown);
+    glutAddMenuEntry("Pause / Resume (P)", cfg::kMenuSimPause);
 
     const int dispMenu = glutCreateMenu(menuCallback);
     glutAddMenuEntry("Toggle Minimap (M)", cfg::kMenuToggleMinimap);
@@ -1130,6 +1227,7 @@ void App::setupMenus() {
     const int mainMenu = glutCreateMenu(menuCallback);
     glutAddSubMenu("Cameras", camMenu);
     glutAddSubMenu("Fleet & Orders", fleetMenu);
+    glutAddSubMenu("Simulation Control", simMenu);
     glutAddSubMenu("Display & Environment", dispMenu);
     glutAddSubMenu("Audio", audioMenu);
     glutAddMenuEntry("Toggle Help (F1)", cfg::kMenuToggleHelp);
@@ -1186,6 +1284,24 @@ void App::onMenu(int option) {
             break;
         case cfg::kMenuToggleBreak:
             toggleSelectedRobotBroken();
+            break;
+        case cfg::kMenuSendToCharger:
+            sendSelectedRobotToCharger();
+            break;
+        case cfg::kMenuAddRobot:
+            addRobot();
+            break;
+        case cfg::kMenuRemoveRobot:
+            removeRobot();
+            break;
+        case cfg::kMenuSimSpeedUp:
+            increaseSimSpeed();
+            break;
+        case cfg::kMenuSimSpeedDown:
+            decreaseSimSpeed();
+            break;
+        case cfg::kMenuSimPause:
+            toggleSimPause();
             break;
         case cfg::kMenuToggleMinimap:
             hud_.toggleMinimap();
@@ -1315,6 +1431,11 @@ void App::toggleSelectedRobotBroken() {
     if (robot.state != RobotState::Broken) {
         robot.state = RobotState::Broken;
         robot.speed = 0.0f;
+        robot.path.clear();
+        robot.pathTurnPoints.clear();
+        robot.pathIdx = 0;
+        reservations_.releaseAllExcept(robot.id, robot.cell);
+        reservations_.setStationary(robot.id, robot.cell, true);
         if (robot.taskId >= 0) {
             taskQueue_.onFailed(robot.taskId, grid_, sim_.timeSeconds);
             robot.taskId = -1;
@@ -1328,6 +1449,8 @@ void App::toggleSelectedRobotBroken() {
         robot.state = RobotState::Idle;
         robot.replanCount = 0;
         robot.waitTimer = 0.0f;
+        reservations_.setStationary(robot.id, robot.cell, false);
+        reservations_.seed(robot.id, robot.cell);
         std::printf("[fleet] robot #%d REPAIRED! Resuming operations at (%d,%d)\n",
                     robot.id, robot.cell.x, robot.cell.z);
         std::snprintf(msg, sizeof(msg), "Robot #%d REPAIRED and online [B]", robot.id);
@@ -1336,6 +1459,265 @@ void App::toggleSelectedRobotBroken() {
     std::fflush(stdout);
     audio_.playUIClick();
     updateWindowTitle();
+}
+
+void App::sendSelectedRobotToCharger() {
+    const int idx = camera_.selectedRobotIndex();
+    if (idx < 0 || idx >= static_cast<int>(sim_.robots.size())) {
+        return;
+    }
+    Robot& robot = sim_.robots[idx];
+    if (robot.state == RobotState::Broken) {
+        logEvent(EventSeverity::Alert, "Cannot send broken robot to charger; repair first [B]");
+        return;
+    }
+    if (robot.taskId >= 0) {
+        taskQueue_.onFailed(robot.taskId, grid_, sim_.timeSeconds);
+        robot.taskId = -1;
+        robot.carrying = false;
+    }
+    // Set battery to 15% to trigger charging test flow
+    robot.battery = 0.15f;
+    const Int2 charger = findNearestFreeCharger(robot, grid_, sim_.robots, &reservations_);
+    if (charger.x >= 0) {
+        sendRobotToCharger(robot, grid_, charger, &reservations_);
+        char msg[96];
+        std::snprintf(msg, sizeof(msg), "Robot #%d dispatched to charger (%d,%d) at 15%% battery [C]",
+                      robot.id, charger.x, charger.z);
+        logEvent(EventSeverity::Warning, msg);
+    } else {
+        logEvent(EventSeverity::Alert, "All chargers are currently occupied!");
+    }
+    audio_.playUIClick();
+    updateWindowTitle();
+}
+
+void App::addRobot() {
+    if (static_cast<int>(sim_.robots.size()) >= cfg::kMaxFleetRobots) {
+        logEvent(EventSeverity::Alert, "Fleet capacity limit reached (max 20 robots)");
+        return;
+    }
+
+    // Search parking cells first
+    Int2 spawnCell{-1, -1};
+    for (int i = 0; i < cfg::kParkingCellCount; ++i) {
+        const Int2 cell{cfg::kParkingCells[i][0], cfg::kParkingCells[i][1]};
+        bool occupied = false;
+        for (const Robot& r : sim_.robots) {
+            if (r.cell == cell || r.nextCell == cell) {
+                occupied = true;
+                break;
+            }
+        }
+        if (!occupied && !reservations_.isStationary(cell)) {
+            spawnCell = cell;
+            break;
+        }
+    }
+
+    // Search aisles if parking full
+    if (spawnCell.x < 0) {
+        for (int z = 1; z < grid_.height() - 1; ++z) {
+            for (int x = 1; x < grid_.width() - 1; ++x) {
+                if (grid_.cellAt(x, z) != Cell::Aisle) continue;
+                const Int2 cell{x, z};
+                bool occupied = false;
+                for (const Robot& r : sim_.robots) {
+                    if (r.cell == cell || r.nextCell == cell) {
+                        occupied = true;
+                        break;
+                    }
+                }
+                if (!occupied && !reservations_.isStationary(cell)) {
+                    spawnCell = cell;
+                    break;
+                }
+            }
+            if (spawnCell.x >= 0) break;
+        }
+    }
+
+    if (spawnCell.x < 0) {
+        logEvent(EventSeverity::Alert, "No free aisle cell available to spawn robot");
+        return;
+    }
+
+    Robot newRobot;
+    const int newId = nextRobotId_++;
+    initRobot(newRobot, newId, spawnCell, grid_, 0.0f);
+    newRobot.homeCell = spawnCell;
+    newRobot.battery = 0.95f;
+    reservations_.tryLock(newRobot.id, spawnCell, true);
+    sim_.robots.push_back(newRobot);
+
+    const Vec3 pos = grid_.cellCenter(spawnCell.x, spawnCell.z);
+    effects_.triggerSpawnEffect(pos);
+
+    traffic_.reset(grid_, static_cast<int>(sim_.robots.size()));
+
+    char msg[96];
+    std::snprintf(msg, sizeof(msg), "Robot #%d ADDED to fleet [+] (Total: %zu)", newId, sim_.robots.size());
+    std::printf("[fleet] %s\n", msg);
+    std::fflush(stdout);
+    logEvent(EventSeverity::Info, msg);
+    audio_.playUIClick();
+    updateWindowTitle();
+}
+
+void App::removeRobot() {
+    if (sim_.robots.size() <= 1) {
+        logEvent(EventSeverity::Alert, "Cannot remove robot: fleet must retain at least 1 robot");
+        return;
+    }
+
+    int removeIdx = -1;
+    const int selectedIdx = camera_.selectedRobotIndex();
+    if (selectedIdx >= 0 && selectedIdx < static_cast<int>(sim_.robots.size())) {
+        if (sim_.robots[selectedIdx].state == RobotState::Idle && !sim_.robots[selectedIdx].carrying) {
+            removeIdx = selectedIdx;
+        }
+    }
+
+    if (removeIdx < 0) {
+        for (int i = static_cast<int>(sim_.robots.size()) - 1; i >= 0; --i) {
+            if (sim_.robots[i].state == RobotState::Idle && !sim_.robots[i].carrying) {
+                removeIdx = i;
+                break;
+            }
+        }
+    }
+
+    if (removeIdx < 0) {
+        logEvent(EventSeverity::Alert, "Cannot remove robot: all robots are currently active/busy [-]");
+        return;
+    }
+
+    const Robot& robot = sim_.robots[removeIdx];
+    const int removedId = robot.id;
+    const Vec3 pos = robot.pos;
+
+    effects_.triggerDespawnEffect(pos);
+
+    reservations_.releaseAll(removedId);
+    sim_.robots.erase(sim_.robots.begin() + removeIdx);
+
+    if (selectedIdx >= static_cast<int>(sim_.robots.size())) {
+        camera_.setSelectedRobotIndex(static_cast<int>(sim_.robots.size()) - 1, static_cast<int>(sim_.robots.size()));
+    } else if (selectedIdx == removeIdx) {
+        camera_.setSelectedRobotIndex(std::max(0, removeIdx - 1), static_cast<int>(sim_.robots.size()));
+    }
+
+    traffic_.reset(grid_, static_cast<int>(sim_.robots.size()));
+
+    char msg[96];
+    std::snprintf(msg, sizeof(msg), "Robot #%d REMOVED from fleet [-] (Total: %zu)", removedId, sim_.robots.size());
+    std::printf("[fleet] %s\n", msg);
+    std::fflush(stdout);
+    logEvent(EventSeverity::Info, msg);
+    audio_.playUIClick();
+    updateWindowTitle();
+}
+
+void App::decreaseSimSpeed() {
+    if (simSpeed_ > 4.0f + 1e-3f) {
+        simSpeed_ = 4.0f;
+    } else if (simSpeed_ > 2.0f + 1e-3f) {
+        simSpeed_ = 2.0f;
+    } else if (simSpeed_ > 1.0f + 1e-3f) {
+        simSpeed_ = 1.0f;
+    } else if (simSpeed_ > 0.5f + 1e-3f) {
+        simSpeed_ = 0.5f;
+    } else {
+        simSpeed_ = 0.25f;
+    }
+    audio_.playUIClick();
+    char msg[64];
+    std::snprintf(msg, sizeof(msg), "Sim speed: %.2fx [[]", simSpeed_);
+    std::printf("[sim] %s\n", msg);
+    std::fflush(stdout);
+    logEvent(EventSeverity::Info, msg);
+    updateWindowTitle();
+}
+
+void App::increaseSimSpeed() {
+    if (simSpeed_ < 0.5f - 1e-3f) {
+        simSpeed_ = 0.5f;
+    } else if (simSpeed_ < 1.0f - 1e-3f) {
+        simSpeed_ = 1.0f;
+    } else if (simSpeed_ < 2.0f - 1e-3f) {
+        simSpeed_ = 2.0f;
+    } else if (simSpeed_ < 4.0f - 1e-3f) {
+        simSpeed_ = 4.0f;
+    } else {
+        simSpeed_ = 8.0f;
+    }
+    audio_.playUIClick();
+    char msg[64];
+    std::snprintf(msg, sizeof(msg), "Sim speed: %.2fx []]", simSpeed_);
+    std::printf("[sim] %s\n", msg);
+    std::fflush(stdout);
+    logEvent(EventSeverity::Info, msg);
+    updateWindowTitle();
+}
+
+void App::toggleSimPause() {
+    simPaused_ = !simPaused_;
+    audio_.playUIClick();
+    std::printf("[sim] %s\n", simPaused_ ? "PAUSED" : "RESUMED");
+    std::fflush(stdout);
+    logEvent(EventSeverity::Info, simPaused_ ? "Simulation PAUSED [P]" : "Simulation RESUMED [P]");
+    updateWindowTitle();
+}
+
+void App::updateFleetBatteryAndCharging(double dt) {
+    (void)dt;
+    for (Robot& robot : sim_.robots) {
+        if (robot.state == RobotState::Broken) {
+            continue;
+        }
+
+        // Low battery handling (< 20%)
+        if (robot.battery < cfg::kRobotLowBatteryThreshold) {
+            if (robot.state == RobotState::Charging || robot.state == RobotState::ToCharger) {
+                continue;
+            }
+
+            // If robot is carrying a parcel, let it complete delivery to bay
+            if (robot.carrying) {
+                continue;
+            }
+
+            // If robot had an unpicked task, return it to task queue
+            if (robot.taskId >= 0) {
+                const int abandonedTask = robot.taskId;
+                taskQueue_.onFailed(abandonedTask, grid_, sim_.timeSeconds);
+                robot.taskId = -1;
+                robot.carrying = false;
+                char msg[96];
+                std::snprintf(msg, sizeof(msg), "Robot #%d LOW BATTERY (%.0f%%) - order #%d returned to queue",
+                              robot.id, robot.battery * 100.0f, abandonedTask);
+                logEvent(EventSeverity::Warning, msg);
+            }
+
+            // Lower lift before traveling if raised
+            if (robot.liftHeight > cfg::kRobotLiftMin + 0.05f) {
+                robot.targetLift = cfg::kRobotLiftMin;
+                robot.state = RobotState::LiftDown;
+                continue;
+            }
+
+            // Route to nearest free charger
+            const Int2 charger = findNearestFreeCharger(robot, grid_, sim_.robots, &reservations_);
+            if (charger.x >= 0) {
+                if (sendRobotToCharger(robot, grid_, charger, &reservations_)) {
+                    char msg[96];
+                    std::snprintf(msg, sizeof(msg), "Robot #%d LOW BATTERY (%.0f%%) -> heading to charger (%d,%d)",
+                                  robot.id, robot.battery * 100.0f, charger.x, charger.z);
+                    logEvent(EventSeverity::Warning, msg);
+                }
+            }
+        }
+    }
 }
 
 void App::toggleFog() {

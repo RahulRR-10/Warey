@@ -309,6 +309,12 @@ inline constexpr float kRobotHeadingTolerance = 0.02f; // radians
 inline constexpr float kRobotBatteryPerMeter = 0.0015f;
 inline constexpr float kRobotBatteryPerLiftMeter = 0.006f;
 inline constexpr float kRobotInitialBattery = 0.92f;
+inline constexpr float kRobotLowBatteryThreshold = 0.20f;
+inline constexpr float kRobotChargedThreshold = 0.90f;
+inline constexpr float kRobotChargeRatePerSecond = 0.07f;  // ~10s from 20% to 90%
+inline constexpr float kRobotBeaconGreenColor[3] = {0.20f, 1.0f, 0.35f};
+inline constexpr float kRobotBeaconRedColor[3]   = {1.0f, 0.15f, 0.15f};
+inline constexpr int   kMaxFleetRobots = 20;
 inline constexpr float kRobotBeaconSpeed = 3.2f;       // rad/s
 inline constexpr float kRobotPickSeconds = 0.50f;      // transfer dwell
 inline constexpr float kRobotDropSeconds = 0.50f;      // drop dwell
@@ -557,6 +563,12 @@ enum MenuAction : int {
     kMenuToggleFog,
     kMenuToggleShadows,
     kMenuToggleHeatmap,
+    kMenuAddRobot,
+    kMenuRemoveRobot,
+    kMenuSendToCharger,
+    kMenuSimSpeedUp,
+    kMenuSimSpeedDown,
+    kMenuSimPause,
     kMenuExit
 };
 

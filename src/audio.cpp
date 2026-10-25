@@ -66,11 +66,13 @@ struct AudioManager::Impl {
     ma_sound alarmSiren{};
     ma_sound conveyorLoop{};
     ma_sound uiClick{};
+    ma_sound chargeHum{};
 
     bool hasAmbientHum = false;
     bool hasAlarmSiren = false;
     bool hasConveyorLoop = false;
     bool hasUIClick = false;
+    bool hasChargeHum = false;
 
     // Voice pool for nearest 8 robots
     struct RobotVoice {
@@ -194,6 +196,16 @@ bool AudioManager::init(const std::string& soundDir) {
         ma_sound_set_volume(&impl_->uiClick, 0.75f);
     }
 
+    // 4b. Charger hum (3D loop for charging robots)
+    impl_->hasChargeHum = impl_->initSoundFile(
+        combinePath(soundDir, "charge_hum.wav"), &impl_->chargeHum,
+        MA_SOUND_FLAG_DECODE);
+    if (impl_->hasChargeHum) {
+        ma_sound_set_looping(&impl_->chargeHum, MA_TRUE);
+        impl_->setup3D(&impl_->chargeHum, cfg::kAudioMinDistance, cfg::kAudioMaxDistance,
+                       cfg::kAudioRolloff, 0.70f);
+    }
+
     // 5. Prototypes for fleet sounds
     impl_->hasProtoBackupBeep = impl_->initSoundFile(
         combinePath(soundDir, "beep_backup.wav"), &impl_->protoBackupBeep, MA_SOUND_FLAG_DECODE);
@@ -282,6 +294,7 @@ void AudioManager::shutdown() {
     if (impl_->hasAlarmSiren) ma_sound_uninit(&impl_->alarmSiren);
     if (impl_->hasConveyorLoop) ma_sound_uninit(&impl_->conveyorLoop);
     if (impl_->hasUIClick) ma_sound_uninit(&impl_->uiClick);
+    if (impl_->hasChargeHum) ma_sound_uninit(&impl_->chargeHum);
 
     if (impl_->hasProtoBackupBeep) ma_sound_uninit(&impl_->protoBackupBeep);
     if (impl_->hasProtoMotorHum) ma_sound_uninit(&impl_->protoMotorHum);
@@ -414,6 +427,28 @@ void AudioManager::update(double /*dt*/,
                 if (ma_sound_is_playing(&voice.liftWhir)) {
                     ma_sound_stop(&voice.liftWhir);
                 }
+            }
+        }
+    }
+
+    // Charging station 3D sound
+    if (impl_->hasChargeHum) {
+        const Robot* chargingRobot = nullptr;
+        for (const auto& entry : rankedRobots) {
+            const Robot& r = robots[entry.index];
+            if (r.state == RobotState::Charging) {
+                chargingRobot = &r;
+                break;
+            }
+        }
+        if (chargingRobot != nullptr) {
+            ma_sound_set_position(&impl_->chargeHum, chargingRobot->pos.x, chargingRobot->pos.y, chargingRobot->pos.z);
+            if (!ma_sound_is_playing(&impl_->chargeHum)) {
+                ma_sound_start(&impl_->chargeHum);
+            }
+        } else {
+            if (ma_sound_is_playing(&impl_->chargeHum)) {
+                ma_sound_stop(&impl_->chargeHum);
             }
         }
     }

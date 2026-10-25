@@ -73,7 +73,9 @@ public:
                          bool emergencyMode,
                          bool autoOrders,
                          bool shadowsEnabled,
-                         bool fogEnabled) const;
+                         bool fogEnabled,
+                         float simSpeed = 1.0f,
+                         bool simPaused = false) const;
 
     // Legacy status HUD wrapper
     void renderStatusHUD(int screenWidth,
