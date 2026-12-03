@@ -79,7 +79,7 @@ public:
     void renderPlanarShadows(const float lightPos[4],
                              const std::vector<Robot>& robots) const;
 
-    // Floor traffic heatmap overlay (key G)
+    // Floor traffic heatmap overlay (key V)
     void renderTrafficHeatmap(const Grid& grid, const TrafficManager& traffic) const;
 
     // Transparent effects pass (billboards, light cones, dust, sparks)

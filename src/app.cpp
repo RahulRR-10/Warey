@@ -169,7 +169,7 @@ void App::onInit() {
                 sampleBuffers, sampleCount);
     std::printf("[init] Fixed timestep : %.4f s (%.0f Hz), frame clamp %.2f s\n",
                 cfg::kSimDt, 1.0 / cfg::kSimDt, cfg::kMaxFrameDelta);
-    std::printf("[init] Camera         : %s (1 = overview, 4 = free-fly, D = grid, T = path)\n",
+    std::printf("[init] Camera         : %s (1 = overview, 4 = free-fly, G = grid, T = path)\n",
                 camera_.modeName());
     std::printf("[init] Textures       : %zu/%zu loaded (%zu fallback)\n",
                 loadedTextures, textureManifestSize(), textures_.failedCount());
@@ -1459,7 +1459,7 @@ void App::onDisplay() {
     environment_.renderAnimated(textures_, sim_.timeSeconds);
     environment_.renderDecals(grid_, textures_);
 
-    // Phase 13/15: Traffic heatmap floor overlay (key G)
+    // Phase 13/15: Traffic heatmap floor overlay (key V)
     effects_.renderTrafficHeatmap(grid_, traffic_);
 
     renderPathOverlay();
@@ -1613,7 +1613,9 @@ void App::onKeyboard(unsigned char key) {
             break;
         case 'g':
         case 'G':
-            toggleHeatmap();
+            debugOverlay_ = !debugOverlay_;
+            std::printf("[app] debug grid %s\n", debugOverlay_ ? "ON" : "OFF");
+            std::fflush(stdout);
             break;
         case 'm':
         case 'M':
@@ -1622,11 +1624,9 @@ void App::onKeyboard(unsigned char key) {
             std::fflush(stdout);
             logEvent(EventSeverity::Info, hud_.minimapEnabled() ? "Minimap schematic DISPLAYED" : "Minimap schematic HIDDEN");
             break;
-        case 'd':
-        case 'D':
-            debugOverlay_ = !debugOverlay_;
-            std::printf("[app] debug overlay %s\n", debugOverlay_ ? "ON" : "OFF");
-            std::fflush(stdout);
+        case 'v':
+        case 'V':
+            toggleHeatmap();
             break;
         case 't':
         case 'T':
@@ -1937,9 +1937,9 @@ void App::setupMenus() {
     glutAddMenuEntry("Toggle Status HUD (H)", cfg::kMenuToggleHUD);
     glutAddMenuEntry("Toggle Planar Shadows (X)", cfg::kMenuToggleShadows);
     glutAddMenuEntry("Toggle Atmospheric Fog (F)", cfg::kMenuToggleFog);
-    glutAddMenuEntry("Toggle Traffic Heatmap (G)", cfg::kMenuToggleHeatmap);
+    glutAddMenuEntry("Toggle Traffic Heatmap (V)", cfg::kMenuToggleHeatmap);
     glutAddMenuEntry("Toggle Path Overlay (T)", cfg::kMenuTogglePath);
-    glutAddMenuEntry("Toggle Debug Grid (D)", cfg::kMenuToggleDebug);
+    glutAddMenuEntry("Toggle Debug Grid (G)", cfg::kMenuToggleDebug);
     glutAddMenuEntry("Toggle Ceiling Lights (L)", cfg::kMenuToggleLights);
     glutAddMenuEntry("Toggle Emergency Mode (E)", cfg::kMenuToggleEmergency);
 
@@ -2488,7 +2488,7 @@ void App::toggleHeatmap() {
     const bool on = effects_.heatmapEnabled();
     std::printf("[effects] traffic heatmap %s\n", on ? "ON" : "OFF");
     std::fflush(stdout);
-    logEvent(EventSeverity::Info, on ? "Traffic heatmap overlay ENABLED [G]" : "Traffic heatmap overlay DISABLED [G]");
+    logEvent(EventSeverity::Info, on ? "Traffic heatmap overlay ENABLED [V]" : "Traffic heatmap overlay DISABLED [V]");
 }
 
 void App::logEvent(EventSeverity severity, const char* text) {

@@ -1154,7 +1154,7 @@ void Hud::renderHelpOverlay(int screenWidth, int screenHeight) const {
     rowY -= 17.0f;
     drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "F: Toggle Atmospheric Fog");
     rowY -= 17.0f;
-    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "G: Toggle Traffic Heatmap");
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "V: Toggle Traffic Heatmap");
     rowY -= 17.0f;
     drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "H: Toggle Digital Twin HUD");
     rowY -= 17.0f;
@@ -1162,7 +1162,7 @@ void Hud::renderHelpOverlay(int screenWidth, int screenHeight) const {
     rowY -= 17.0f;
     drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "T: Toggle Robot Path Polyline");
     rowY -= 17.0f;
-    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "D: Toggle Debug Grid & Axes");
+    drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "G: Toggle Debug Grid & Axes");
     rowY -= 17.0f;
     drawBitmapString(col3X, rowY, GLUT_BITMAP_HELVETICA_10, "L: Toggle Ceiling Light Strips");
     rowY -= 22.0f;

@@ -186,7 +186,7 @@ void FreeFlyCamera::onMouseDrag(float dx, float dy) {
 
 void FreeFlyCamera::update(const InputState& input, double dt) {
     const Vec3 forward = forwardDirection();
-    const Vec3 right = normalize(cross(Vec3{0.0f, 1.0f, 0.0f}, forward));
+    const Vec3 right = normalize(cross(forward, Vec3{0.0f, 1.0f, 0.0f}));
 
     Vec3 movement{};
     if (input.isKeyDown('w')) movement += forward;

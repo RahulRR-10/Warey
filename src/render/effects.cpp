@@ -503,6 +503,7 @@ void EffectsManager::renderTrafficHeatmap(const Grid& grid, const TrafficManager
     glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glDisable(GL_LIGHTING);
     glDisable(GL_TEXTURE_2D);
+    glDisable(GL_CULL_FACE); // floor quads are viewed from above
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE); // additive glow
     glDepthMask(GL_FALSE);

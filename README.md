@@ -7,8 +7,6 @@ pipeline, 3D spatialized positional audio, planar stencil shadows, atmospheric f
 cooperative multi-robot traffic coordination, failure injection, inductive charging,
 what-if fleet scaling and dynamic traffic heatmap visualization.
 
-The original phased roadmap is detailed in [`build-plan.md`](build-plan.md).
-
 **Current Status: Phase 16 Complete (Ship-Quality / Production Ready)**
 
 ---
@@ -109,11 +107,11 @@ The original phased roadmap is detailed in [`build-plan.md`](build-plan.md).
 | `L` | Environment | Toggle ceiling light fixtures on / off |
 | `H` | Display | Toggle Digital Twin HUD dashboard |
 | `M` | Display | Toggle 2D schematic minimap inset |
-| `G` | Display | Toggle traffic heatmap floor overlay |
+| `V` | Display | Toggle traffic heatmap floor overlay |
 | `X` | Display | Toggle planar stencil shadows |
 | `F` | Display | Toggle atmospheric volumetric fog |
 | `T` | Display | Toggle robot path polyline overlay |
-| `D` | Display | Toggle debug coordinate grid and axes |
+| `G` | Display | Toggle debug coordinate grid and axes |
 | `N` | Audio | Mute / unmute audio |
 | `,` / `.` | Audio | Volume down / up |
 | `F1` | Help | Toggle on-screen controls help modal |

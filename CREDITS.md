@@ -48,7 +48,3 @@ synthesized waveforms and effects released as CC0-1.0 / public domain.
 
 If sound assets are ever removed, `AudioManager` synthesizes a square-wave fallback
 using `ma_waveform` so execution never halts.
-
-## Project plan
-
-The development plan in `build-plan.md` was provided by the project author.
